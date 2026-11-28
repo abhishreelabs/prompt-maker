@@ -9,16 +9,37 @@ interface ForecastParams {
   projectContext?: string;
 }
 
+function getDomainPitfall(useCase: UseCaseId): string {
+  switch (useCase) {
+    case 'ui-testing':
+      return 'Relies on brittle CSS/XPath locators and arbitrary sleep() calls that flake in CI';
+    case 'unit-testing':
+      return 'Mocks internal implementation details rather than external contract boundaries';
+    case 'db-optimization':
+      return 'Emits unindexed full-table scans and vulnerable string-concatenated SQL queries';
+    case 'security-privacy':
+      return 'Fails to sanitize sensitive parameters and leaves timing or credential leakage vectors open';
+    case 'api-design':
+      return 'Omits input payload validation schemas and leaks internal stack traces on errors';
+    case 'devops-infra':
+    case 'devops-docker':
+      return 'Uses unpinned dependencies, root containers, and missing healthcheck probes';
+    default:
+      return 'Omits boundary conditions and negative test paths, leading to silent runtime crashes';
+  }
+}
+
 export function generateExecutionForecast(params: ForecastParams): ExecutionForecast {
-  const { framework, verificationCmds, projectContext } = params;
+  const { rawPrompt, useCase, framework, improvements, verificationCmds, projectContext } = params;
 
   const stackLabel = projectContext || framework || 'Current Tech Stack';
+  const promptBrief = rawPrompt ? `"${rawPrompt.slice(0, 40)}${rawPrompt.length > 40 ? '...' : ''}"` : 'the user brief';
 
   // Domain-tailored pitfalls
   const pitfalls: string[] = [
     'Emits lazy stubs (e.g. "// TODO: implement logic here", "// add remaining routes")',
-    'Guesses architecture without validating against actual project conventions',
-    'Omits boundary and negative tests, leading to silent runtime crashes on edge cases',
+    `Guesses architecture for ${promptBrief} without validating against actual project conventions`,
+    getDomainPitfall(useCase),
     'No automated test verification commands run to guarantee regression safety'
   ];
 
@@ -36,6 +57,15 @@ export function generateExecutionForecast(params: ForecastParams): ExecutionFore
     'Type Safety Contract: Enforces strict typing and schema validation across all boundaries',
     'Verification Assertions: Requires terminal verification commands to pass cleanly'
   ];
+
+  // Incorporate specific improvements detected for this prompt
+  if (improvements && improvements.length > 0) {
+    for (const imp of improvements.slice(0, 2)) {
+      if (!imp.startsWith('Note:') && !imp.startsWith('🛡️')) {
+        enforcedGuarantees.push(`Domain Hardening: ${imp}`);
+      }
+    }
+  }
 
   return {
     withoutHardening: {

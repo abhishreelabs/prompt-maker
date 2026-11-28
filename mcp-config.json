@@ -1,9 +1,8 @@
 {
   "mcpServers": {
     "prompt-maker": {
-      "command": "node",
-      "args": ["./bin/prompt-maker-mcp.js"],
-      "env": {}
+      "command": "npx",
+      "args": ["-y", "@abhishreelabs/prompt-maker", "mcp"]
     }
   }
 }

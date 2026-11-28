@@ -60,19 +60,22 @@ export const onRequestGet: PagesFunction<Env> = async (context) => {
     const blueprints = (results || []).map((row) => {
       let upgrades: string[] = [];
       try {
-        upgrades = JSON.parse(row.key_upgrades);
+        const parsed = JSON.parse(row.key_upgrades);
+        if (Array.isArray(parsed)) {
+          upgrades = parsed.filter(item => typeof item === 'string' && item.trim().length > 0);
+        }
       } catch {
         upgrades = [];
       }
 
       return {
-        id: row.id,
-        project: row.project,
-        category: row.category,
-        rawUserPrompt: row.raw_user_prompt,
-        context: row.context,
-        targetStack: row.target_stack,
-        whyItFailedBefore: row.why_it_failed_before,
+        id: String(row.id || ''),
+        project: String(row.project || ''),
+        category: String(row.category || ''),
+        rawUserPrompt: String(row.raw_user_prompt || ''),
+        context: String(row.context || ''),
+        targetStack: String(row.target_stack || ''),
+        whyItFailedBefore: String(row.why_it_failed_before || ''),
         keyUpgrades: upgrades,
       };
     });
@@ -93,10 +96,9 @@ export const onRequestGet: PagesFunction<Env> = async (context) => {
         },
       }
     );
-  } catch (err: unknown) {
-    const message = err instanceof Error ? err.message : 'Unknown error';
+  } catch {
     return new Response(
-      JSON.stringify({ success: false, error: message }),
+      JSON.stringify({ success: false, error: 'Failed to retrieve blueprints' }),
       {
         status: 500,
         headers: { ...corsHeaders, 'Content-Type': 'application/json' },

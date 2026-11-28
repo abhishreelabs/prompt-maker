@@ -77,7 +77,7 @@ prompt-maker mcp
 ---
 
 ### 2. ⚡ Antigravity AI Agent Skill (`SKILL.md`)
-Installed globally in `~/.gemini/antigravity/skills/prompt-maker/SKILL.md`.
+Tracked in `skills/prompt-maker/SKILL.md` (and installed to `~/.gemini/antigravity/skills/prompt-maker/SKILL.md`).
 
 Antigravity coding agents automatically activate this skill when asked to write tests, build APIs, fix bugs, or optimize performance. The agent calls `prompt-maker` internally to compile a rock-solid specification before writing code, guaranteeing zero hallucinated packages and zero placeholder stubs.
 
@@ -99,8 +99,8 @@ Automatically enabled across **all developer sessions**:
 {
   "mcpServers": {
     "prompt-maker": {
-      "command": "/Users/abhisheksahu/.nvm/versions/node/v24.22.1/bin/node",
-      "args": ["/Users/abhisheksahu/repos/prompt-maker/bin/prompt-maker-mcp.js"]
+      "command": "npx",
+      "args": ["-y", "@abhishreelabs/prompt-maker", "mcp"]
     }
   }
 }
@@ -118,7 +118,7 @@ Automatically enabled across **all developer sessions**:
 }
 ```
 
-#### B. Claude Desktop (`claude_desktop_config.json`)
+#### C. Claude Desktop (`claude_desktop_config.json`)
 Location: `~/Library/Application Support/Claude/claude_desktop_config.json`
 ```json
 {
@@ -131,7 +131,7 @@ Location: `~/Library/Application Support/Claude/claude_desktop_config.json`
 }
 ```
 
-#### C. Windsurf IDE (`mcp_config.json`)
+#### D. Windsurf IDE (`mcp_config.json`)
 Location: `~/.codeium/windsurf/mcp_config.json`
 ```json
 {
@@ -139,12 +139,6 @@ Location: `~/.codeium/windsurf/mcp_config.json`
     "prompt-maker": {
       "command": "npx",
       "args": ["-y", "@abhishreelabs/prompt-maker", "mcp"]
-    }
-  }
-}
-```
-    "prompt-maker": {
-      "command": "prompt-maker-mcp"
     }
   }
 }
@@ -157,12 +151,12 @@ Location: `~/.codeium/windsurf/mcp_config.json`
 Or run locally on `http://localhost:5173`:
 - **Zero Backend Required**: Runs 100% client-side with lightning-fast reactive compilation.
 - **Split-Screen Studio**: Live before-and-after view of your prompt.
-- **Dynamic Variable Detection**: Automatically highlights replaceable tokens (`[email]`, `[password]`).
+- **Dynamic Variable Detection**: Automatically highlights replaceable tokens (`{{variable}}` or `[variable]`).
 - **Audit Card**: Clarity score progression (`32/100` ➔ `98/100`) and missing defect badges.
 - **Behavioral Agent Execution Forecast**: Side-by-side simulation comparing what an unhardened agent fails at vs how the hardened prompt directs flawless execution.
-- **Visual Compilation Pipeline**: 4-stage pipeline (Analyzer ➔ Intent Classifier ➔ Dynamic Safeguard Injection ➔ Model Formatter).
+- **Visual Compilation Pipeline**: 5-stage pipeline (Analyzer ➔ Intent Classifier ➔ Dynamic Safeguard Injection ➔ Anti-Pattern Guardrails ➔ Model Dialect Formatter).
 - **Light & Dark Mode**: Handcrafted themes with Google **Outfit** (headings) and **Inter** (body) typography.
-- **Learned Workflows Drawer**: 14 real-world workflows extracted from active production repositories.
+- **Learned Workflows Drawer**: 19 real-world workflows extracted from active production repositories across 26 domains.
 
 ---
 
@@ -191,12 +185,32 @@ npm install
 # Start Vite local development server
 npm run dev
 
-# Run unit & MCP test suite
+# Type-check the app and Cloudflare Functions
+npm run typecheck
+
+# Run unit, API, CLI, and MCP tests
 npm test
 
 # Build production web bundle + CLI + MCP binaries
 npm run build:all
 
-# Link CLI globally to PATH
+# Link CLI globally to PATH for local development
 npm link
 ```
+
+## Release operations
+
+Apply the telemetry rate-limit table before deploying the hardened API:
+
+```bash
+npx wrangler d1 migrations apply prompt-maker-db --remote
+```
+
+Deploy the web app and publish the npm package through Infisical-managed credentials:
+
+```bash
+npm run deploy
+npm run publish:infisical
+```
+
+`NPM_TOKEN` must be available to the `publish:infisical` command in Infisical. The publish script uses the project `.npmrc` and does not persist the token in npm's user configuration.

@@ -12,8 +12,9 @@ import { McpModal } from './components/McpModal';
 import { InsightsModal } from './components/InsightsModal';
 import { enhancePromptOffline } from './engine/offlineEnhancer.ts';
 import { enhancePromptWithAi } from './engine/aiEnhancer.ts';
-import { sendTelemetry } from './engine/telemetry.ts';
+import { buildTelemetryEvent, sendTelemetry } from './engine/telemetry.ts';
 import { fetchBlueprintsFromD1 } from './engine/blueprints.ts';
+import { scrubSecrets } from './engine/secretScrubber.ts';
 import { USE_CASES } from './data/useCases.ts';
 import { LEARNED_USER_PROMPTS } from './data/learnedPrompts.ts';
 import { Sparkles, Terminal, ArrowRight, ShieldCheck, Zap, FolderGit2, Columns2, GitFork, Activity, Settings as SettingsIcon } from 'lucide-react';
@@ -47,19 +48,6 @@ export function App() {
   const [isMcpOpen, setIsMcpOpen] = useState(false);
   const [isInsightsOpen, setIsInsightsOpen] = useState(false);
 
-  // Dynamic blueprints loaded from Cloudflare D1 with local fallback
-  const [blueprints, setBlueprints] = useState<LearnedPromptItem[]>(LEARNED_USER_PROMPTS);
-  const [blueprintsSource, setBlueprintsSource] = useState<'d1' | 'local'>('local');
-
-  useEffect(() => {
-    fetchBlueprintsFromD1().then(({ blueprints: fetched, source }) => {
-      if (fetched && fetched.length > 0) {
-        setBlueprints(fetched);
-        setBlueprintsSource(source);
-      }
-    });
-  }, []);
-
   // Sync theme with documentElement
   useEffect(() => {
     if (theme === 'dark') {
@@ -79,6 +67,10 @@ export function App() {
   const toggleTheme = () => {
     setTheme(t => (t === 'dark' ? 'light' : 'dark'));
   };
+
+  // Dynamic blueprints loaded from Cloudflare D1 with local fallback
+  const [blueprints, setBlueprints] = useState<LearnedPromptItem[]>(LEARNED_USER_PROMPTS);
+  const [blueprintsSource, setBlueprintsSource] = useState<'d1' | 'local'>('local');
 
   // Settings state from sessionStorage / localStorage (Privacy First)
   const [settings, setSettings] = useState<SettingsState>(() => {
@@ -108,6 +100,17 @@ export function App() {
       };
     }
   });
+
+  useEffect(() => {
+    if (settings.preferredEngine !== 'offline-only') {
+      fetchBlueprintsFromD1().then(({ blueprints: fetched, source }) => {
+        if (fetched && fetched.length > 0) {
+          setBlueprints(fetched);
+          setBlueprintsSource(source);
+        }
+      });
+    }
+  }, [settings.preferredEngine]);
 
   // History state from localStorage
   const [history, setHistory] = useState<PromptTransformationResult[]>(() => {
@@ -155,8 +158,13 @@ export function App() {
 
   // Save history with automatic token redaction guardrail
   const saveToHistory = (item: PromptTransformationResult) => {
+    const safeItem: PromptTransformationResult = {
+      ...item,
+      originalPrompt: scrubSecrets(item.originalPrompt).cleanText,
+      enhancedPrompt: scrubSecrets(item.enhancedPrompt).cleanText
+    };
     setHistory(prev => {
-      const next = [item, ...prev.filter(p => p.timestamp !== item.timestamp)].slice(0, 50);
+      const next = [safeItem, ...prev.filter(p => p.timestamp !== item.timestamp)].slice(0, 50);
       try {
         localStorage.setItem(STORAGE_KEY_HISTORY, JSON.stringify(next));
       } catch {
@@ -213,8 +221,6 @@ export function App() {
           modelProvider: settings.geminiApiKey ? 'gemini' : 'openai'
         });
       } else {
-        // Artificial short delay for pleasing UX feedback
-        await new Promise(r => setTimeout(r, 250));
         finalResult = enhancePromptOffline({
           rawPrompt,
           useCase,
@@ -229,19 +235,9 @@ export function App() {
       saveToHistory(finalResult);
 
       // Edge learning telemetry (Zero-PII)
-      sendTelemetry({
-        domain: finalResult.useCase,
-        targetFramework: finalResult.framework,
-        targetModel: finalResult.targetModel,
-        clarityBefore: finalResult.analysis.clarityScoreBefore,
-        clarityAfter: finalResult.analysis.clarityScoreAfter,
-        defectsDetected: finalResult.analysis.defectsIdentified.map(d => d.type),
-        invariantsInjected: finalResult.analysis.invariantsInjected,
-        secretsScrubbedCount: finalResult.analysis.secretsScrubbedCount || 0,
-        wordCount: finalResult.enhancedPrompt.split(/\s+/).filter(Boolean).length,
-        userAction: 'compile',
-        generationMode: shouldUseAi ? (settings.geminiApiKey ? 'ai_gemini' : 'ai_openai') : 'offline_heuristic'
-      });
+      sendTelemetry(buildTelemetryEvent(finalResult, {
+        userAction: 'compile'
+      }));
     } catch (err) {
       console.error('Transformation failed:', err);
     } finally {

@@ -2,6 +2,15 @@
   "name": "@abhishreelabs/prompt-maker",
   "version": "0.1.0",
   "description": "AI prompt creator, optimizer, and management platform",
+  "author": "Abhishree Labs",
+  "homepage": "https://prompt-maker.abhishreelabs.in",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/abhishreelabs/prompt-maker.git"
+  },
+  "engines": {
+    "node": ">=20"
+  },
   "type": "module",
   "bin": {
     "prompt-maker": "bin/prompt-maker.js",
@@ -9,7 +18,8 @@
   },
   "files": [
     "bin",
-    "README.md"
+    "README.md",
+    "LICENSE"
   ],
   "scripts": {
     "dev": "vite",
@@ -19,39 +29,42 @@
     "build:cli": "esbuild src/cli.ts --bundle --platform=node --format=esm --target=node20 --banner:js=\"#!/usr/bin/env node\" --outfile=bin/prompt-maker.js && chmod +x bin/prompt-maker.js",
     "build:all": "npm run build && npm run build:mcp && npm run build:cli",
     "mcp": "node bin/prompt-maker-mcp.js",
-    "deploy:pages": "infisical run -- bash -c 'npx -y wrangler pages deploy dist --project-name=prompt-maker --commit-dirty=true'",
+    "deploy:pages": "infisical run -- wrangler pages deploy dist --project-name=prompt-maker --commit-dirty=true",
     "deploy": "npm run build && npm run deploy:pages",
-    "publish:infisical": "infisical run -- bash -c 'npm set //registry.npmjs.org/:_authToken=$NPM_TOKEN && npm publish --access public'",
-    "test": "node --experimental-strip-types --test tests/*.test.mjs"
+    "typecheck": "tsc --noEmit && tsc --noEmit -p functions/tsconfig.json",
+    "pretest": "npm run build:cli && npm run build:mcp",
+    "test": "npm run typecheck && node --experimental-strip-types --test tests/*.test.mjs",
+    "prepack": "npm run build:all",
+    "publish:infisical": "infisical run -- npm publish --access public"
   },
   "keywords": [
     "prompt-engineering",
     "ai",
     "prompt-maker"
   ],
-  "author": "",
   "license": "ISC",
-  "dependencies": {
-    "@modelcontextprotocol/sdk": "^1.32.2",
-    "canvas-confetti": "^1.9.4",
-    "clsx": "^2.1.1",
-    "lucide-react": "^1.76.0",
-    "react": "^19.3.1",
-    "react-dom": "^19.3.1",
-    "zod": "^4.6.7"
-  },
+  "dependencies": {},
   "devDependencies": {
     "@cloudflare/workers-types": "^5.20261120.1",
+    "@modelcontextprotocol/sdk": "^1.32.2",
     "@tailwindcss/vite": "^4.3.5",
     "@types/canvas-confetti": "^1.9.0",
+    "@types/node": "^26.6.11",
     "@types/react": "^19.3.0",
     "@types/react-dom": "^19.3.0",
     "@vitejs/plugin-react": "^6.3.0",
     "autoprefixer": "^10.6.2",
+    "canvas-confetti": "^1.9.4",
+    "clsx": "^2.1.1",
     "esbuild": "^0.28.2",
+    "lucide-react": "^1.76.0",
     "postcss": "^8.5.33",
+    "react": "^19.3.1",
+    "react-dom": "^19.3.1",
     "tailwindcss": "^4.3.5",
     "typescript": "^7.0.2",
-    "vite": "^8.3.8"
+    "vite": "^8.3.8",
+    "wrangler": "^3.114.0",
+    "zod": "^4.6.7"
   }
 }

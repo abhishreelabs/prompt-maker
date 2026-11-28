@@ -5,7 +5,7 @@ CREATE TABLE IF NOT EXISTS prompt_insights (
   id TEXT PRIMARY KEY,
   created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
   domain TEXT NOT NULL,
-  target_framework TEXT DEFAULT 'crispe',
+  target_framework TEXT DEFAULT 'general',
   target_model TEXT DEFAULT 'general',
   clarity_before INTEGER NOT NULL,
   clarity_after INTEGER NOT NULL,
@@ -21,6 +21,14 @@ CREATE TABLE IF NOT EXISTS prompt_insights (
 CREATE INDEX IF NOT EXISTS idx_insights_created_at ON prompt_insights(created_at);
 CREATE INDEX IF NOT EXISTS idx_insights_domain ON prompt_insights(domain);
 CREATE INDEX IF NOT EXISTS idx_insights_user_action ON prompt_insights(user_action);
+
+CREATE TABLE IF NOT EXISTS telemetry_rate_limits (
+  rate_key TEXT PRIMARY KEY,
+  window_start INTEGER NOT NULL,
+  request_count INTEGER NOT NULL DEFAULT 1
+);
+
+CREATE INDEX IF NOT EXISTS idx_telemetry_rate_limits_window ON telemetry_rate_limits(window_start);
 
 -- Curated Production Prompt Blueprints
 CREATE TABLE IF NOT EXISTS prompt_blueprints (

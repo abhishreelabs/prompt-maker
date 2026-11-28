@@ -20,6 +20,11 @@ out/
 .env.test.local
 .env.production.local
 *.env
+.dev.vars*
+.npmrc
+
+# Local code graph
+graphify-out/
 
 # Cache & temporary files
 .turbo/

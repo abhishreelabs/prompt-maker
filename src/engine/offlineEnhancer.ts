@@ -24,7 +24,23 @@ interface DynamicSafeguard {
 
 function getVerificationCommands(framework: string, useCase: UseCaseId): string[] {
   const fw = framework.toLowerCase();
-  if (useCase === 'ui-testing' || fw.includes('playwright')) {
+  if (fw.includes('cypress')) {
+    return [
+      '# 1. Run Cypress tests headless in Chrome:',
+      'npx cypress run --spec "cypress/e2e/**/*.cy.ts" --browser chrome',
+      '# 2. Open Cypress interactive runner:',
+      'npx cypress open'
+    ];
+  }
+  if (fw.includes('python') || fw.includes('pytest') || fw.includes('fastapi') || fw.includes('django')) {
+    return [
+      '# 1. Run pytest with code coverage & verbose failure trace:',
+      'pytest -v --cov=src --cov-report=term-missing',
+      '# 2. Run type checking with mypy:',
+      'mypy src/ --strict'
+    ];
+  }
+  if (fw.includes('playwright')) {
     return [
       '# 1. Run Playwright UI inspector with time-travel debugger:',
       'npx playwright test --ui',
@@ -34,28 +50,38 @@ function getVerificationCommands(framework: string, useCase: UseCaseId): string[
       'npx playwright test tests/e2e/a11y.spec.ts'
     ];
   }
-  if (fw.includes('cypress')) {
+  if (fw.includes('vitest')) {
     return [
-      '# 1. Run Cypress tests headless in Chrome:',
-      'npx cypress run --spec "cypress/e2e/**/*.cy.ts" --browser chrome',
-      '# 2. Open Cypress interactive runner:',
-      'npx cypress open'
+      '# 1. Run Vitest with coverage report:',
+      'npx vitest run --coverage',
+      '# 2. Run tests in watch mode for fast TDD iteration:',
+      'npx vitest run --reporter=verbose'
     ];
   }
-  if (useCase === 'unit-testing' || fw.includes('vitest') || fw.includes('jest')) {
+  if (fw.includes('jest')) {
+    return [
+      '# 1. Run Jest with coverage report:',
+      'npx jest --coverage --runInBand',
+      '# 2. Run Jest in watch mode:',
+      'npx jest --watch'
+    ];
+  }
+  if (useCase === 'ui-testing') {
+    return [
+      '# 1. Run Playwright UI inspector with time-travel debugger:',
+      'npx playwright test --ui',
+      '# 2. Run headed test against specific file:',
+      'npx playwright test tests/e2e/login.spec.ts --headed --project=chromium',
+      '# 3. Run accessibility audit assertions (axe-core):',
+      'npx playwright test tests/e2e/a11y.spec.ts'
+    ];
+  }
+  if (useCase === 'unit-testing') {
     return [
       '# 1. Run unit test suite with coverage report:',
       'npm test -- --coverage --runInBand',
       '# 2. Run tests in watch mode for fast TDD iteration:',
       'npx vitest run --reporter=verbose'
-    ];
-  }
-  if (fw.includes('python') || fw.includes('pytest') || fw.includes('fastapi') || fw.includes('django')) {
-    return [
-      '# 1. Run pytest with code coverage & verbose failure trace:',
-      'pytest -v --cov=src --cov-report=term-missing',
-      '# 2. Run type checking with mypy:',
-      'mypy src/ --strict'
     ];
   }
   if (useCase === 'devops-docker' || fw.includes('docker')) {
@@ -964,7 +990,7 @@ ${verificationCmds.map(cmd => `   ${cmd}`).join('\n')}
   });
 
   return {
-    originalPrompt: rawPrompt,
+    originalPrompt: scrubResult.hasSecrets ? sanitizedPrompt : rawPrompt,
     enhancedPrompt,
     useCase,
     targetModel,

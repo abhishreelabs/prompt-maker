@@ -29,7 +29,16 @@ import {
   Zap,
   Code2,
   Network,
-  Sparkles
+  Sparkles,
+  Video,
+  Share2,
+  Sprout,
+  Building2,
+  RefreshCw,
+  GitFork,
+  Smartphone,
+  CloudCog,
+  Scale
 } from 'lucide-react';
 
 interface BadPromptInputProps {
@@ -66,6 +75,16 @@ const USE_CASE_ICONS: Record<UseCaseId, React.ReactNode> = {
   'healthcare-doctor': <Stethoscope className="w-3.5 h-3.5 text-rose-400" />,
   'image-generation': <Palette className="w-3.5 h-3.5 text-fuchsia-400" />,
   'concurrency-scaling': <Zap className="w-3.5 h-3.5 text-yellow-400" />,
+  'webrtc-video': <Video className="w-3.5 h-3.5 text-sky-400" />,
+  'pdf-document-ai': <FileText className="w-3.5 h-3.5 text-orange-400" />,
+  'social-automation': <Share2 className="w-3.5 h-3.5 text-fuchsia-400" />,
+  'iot-terrace-farming': <Sprout className="w-3.5 h-3.5 text-emerald-400" />,
+  'multi-tenant-branding': <Building2 className="w-3.5 h-3.5 text-indigo-400" />,
+  'state-cache-invalidation': <RefreshCw className="w-3.5 h-3.5 text-cyan-400" />,
+  'monorepo-branch-split': <GitFork className="w-3.5 h-3.5 text-violet-400" />,
+  'mobile-touch-qa': <Smartphone className="w-3.5 h-3.5 text-blue-400" />,
+  'local-cloud-emulation': <CloudCog className="w-3.5 h-3.5 text-teal-400" />,
+  'patent-compliance': <Scale className="w-3.5 h-3.5 text-amber-400" />,
   'general-developer': <Code2 className="w-3.5 h-3.5 text-slate-400" />
 };
 
@@ -88,32 +107,46 @@ export const BadPromptInput: React.FC<BadPromptInputProps> = ({
 }) => {
   const textareaRef = useRef<HTMLTextAreaElement>(null);
   const currentUseCase = USE_CASES.find(u => u.id === useCase) || USE_CASES[0];
-  const [activeGroup, setActiveGroup] = useState<'testing' | 'ops' | 'security' | 'apps'>('testing');
+  const [activeGroup, setActiveGroup] = useState<'testing' | 'ops' | 'security' | 'apps' | 'features'>('testing');
   const [showConfig, setShowConfig] = useState(false);
   const [isFullscreen, setIsFullscreen] = useState(false);
 
-  // Groups matching the mockup
-  const groups: Record<'testing' | 'ops' | 'security' | 'apps', { label: string; ids: UseCaseId[] }> = {
+  // Groups covering all 26 supported domains
+  const groups: Record<'testing' | 'ops' | 'security' | 'apps' | 'features', { label: string; ids: UseCaseId[] }> = {
     testing: {
       label: 'Testing & QA',
-      ids: ['ui-testing', 'unit-testing', 'bug-fixing', 'code-refactoring']
+      ids: ['ui-testing', 'unit-testing', 'bug-fixing', 'code-refactoring', 'mobile-touch-qa']
     },
     ops: {
       label: 'Cloud & Ops',
-      ids: ['devops-infra', 'devops-docker', 'secrets-observability', 'db-optimization']
+      ids: ['devops-infra', 'devops-docker', 'secrets-observability', 'db-optimization', 'local-cloud-emulation', 'monorepo-branch-split']
     },
     security: {
       label: 'Security & Core',
-      ids: ['security-privacy', 'concurrency-scaling', 'code-review', 'general-developer']
+      ids: ['security-privacy', 'concurrency-scaling', 'code-review', 'patent-compliance', 'state-cache-invalidation']
     },
     apps: {
-      label: 'Domains & Features',
-      ids: ['healthcare-doctor', 'image-generation', 'feature-implementation', 'api-design']
+      label: 'Domains & Media',
+      ids: ['healthcare-doctor', 'image-generation', 'webrtc-video', 'pdf-document-ai', 'iot-terrace-farming']
+    },
+    features: {
+      label: 'Architecture & Apps',
+      ids: ['feature-implementation', 'api-design', 'multi-tenant-branding', 'social-automation', 'general-developer']
     }
   };
 
   const liveAnalysis = analyzeBadPrompt(rawPrompt, useCase);
   const liveSecrets = scrubSecrets(rawPrompt);
+
+  useEffect(() => {
+    if (rawPrompt) {
+      try {
+        sessionStorage.setItem('prompt_maker_draft', rawPrompt);
+      } catch {
+        // Ignore storage errors
+      }
+    }
+  }, [rawPrompt]);
 
   const handleUseCaseChange = (id: UseCaseId) => {
     setUseCase(id);
@@ -294,6 +327,9 @@ export const BadPromptInput: React.FC<BadPromptInputProps> = ({
 
             {/* Textarea */}
             <textarea
+              id="raw-prompt"
+              name="rawPrompt"
+              aria-label="Developer prompt"
               ref={textareaRef}
               value={rawPrompt}
               onChange={e => setRawPrompt(e.target.value)}
@@ -391,10 +427,10 @@ export const BadPromptInput: React.FC<BadPromptInputProps> = ({
 
         {/* Bottom Actions Bar */}
         <div className="flex flex-col xs:flex-row xs:items-center justify-between gap-2.5 pt-1">
-          {/* Left: Auto-saved indicator */}
+          {/* Left: Draft save indicator */}
           <div className="flex items-center space-x-1.5 text-[11px] sm:text-xs text-slate-500 dark:text-slate-400 font-mono">
             <CheckCircle2 className="w-3.5 h-3.5 text-emerald-500 shrink-0" />
-            <span>Auto-saved 1s ago</span>
+            <span>{rawPrompt.trim() ? 'Draft active' : 'Ready to compile'}</span>
           </div>
 
           {/* Right: Clear and Compile buttons */}

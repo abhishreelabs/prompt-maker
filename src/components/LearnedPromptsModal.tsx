@@ -172,7 +172,7 @@ export const LearnedPromptsModal: React.FC<LearnedPromptsModalProps> = ({
                       <span>What Prompt Maker Upgrades:</span>
                     </div>
                     <ul className="space-y-1 text-xs sm:text-sm text-slate-700 dark:text-slate-200">
-                      {item.keyUpgrades.slice(0, 3).map((up, i) => (
+                      {(Array.isArray(item.keyUpgrades) ? item.keyUpgrades : []).slice(0, 3).map((up, i) => (
                         <li key={i} className="flex items-start space-x-1.5">
                           <span className="text-emerald-600 dark:text-emerald-400 font-bold">•</span>
                           <span>{up}</span>

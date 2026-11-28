@@ -58,10 +58,14 @@ export async function enhancePromptWithAi({
   try {
     if (modelProvider === 'gemini') {
       const response = await fetch(
-        `https://generativelanguage.googleapis.com/v1beta/models/gemini-2.5-flash:generateContent?key=${apiKey.trim()}`,
+        'https://generativelanguage.googleapis.com/v1beta/models/gemini-2.5-flash:generateContent',
         {
           method: 'POST',
-          headers: { 'Content-Type': 'application/json' },
+          headers: {
+            'Content-Type': 'application/json',
+            'x-goog-api-key': apiKey.trim()
+          },
+          signal: AbortSignal.timeout(15000),
           body: JSON.stringify({
             contents: [
               {
@@ -82,8 +86,7 @@ export async function enhancePromptWithAi({
       );
 
       if (!response.ok) {
-        const errorData = await response.json().catch(() => ({}));
-        throw new Error(errorData.error?.message || `Gemini API error: ${response.status}`);
+        throw new Error(`Gemini API returned status ${response.status}`);
       }
 
       const data = await response.json();
@@ -105,7 +108,7 @@ export async function enhancePromptWithAi({
       }
 
       return {
-        originalPrompt: rawPrompt,
+        originalPrompt: scrubResult.hasSecrets ? sanitizedPrompt : rawPrompt,
         enhancedPrompt: generatedText.trim(),
         useCase,
         targetModel,
@@ -127,6 +130,7 @@ export async function enhancePromptWithAi({
           'Content-Type': 'application/json',
           Authorization: `Bearer ${apiKey.trim()}`
         },
+        signal: AbortSignal.timeout(15000),
         body: JSON.stringify({
           model: 'gpt-4o-mini',
           messages: [
@@ -141,8 +145,7 @@ export async function enhancePromptWithAi({
       });
 
       if (!response.ok) {
-        const errorData = await response.json().catch(() => ({}));
-        throw new Error(errorData.error?.message || `OpenAI API error: ${response.status}`);
+        throw new Error(`OpenAI API returned status ${response.status}`);
       }
 
       const data = await response.json();
@@ -163,7 +166,7 @@ export async function enhancePromptWithAi({
       }
 
       return {
-        originalPrompt: rawPrompt,
+        originalPrompt: scrubResult.hasSecrets ? sanitizedPrompt : rawPrompt,
         enhancedPrompt: generatedText.trim(),
         useCase,
         targetModel,
@@ -179,10 +182,15 @@ export async function enhancePromptWithAi({
       };
     }
   } catch (err: unknown) {
-    console.warn('AI enhancement error, falling back to offline template engine:', err);
+    console.warn('AI enhancement error, falling back to offline template engine');
     const offlineResult = enhancePromptOffline({ rawPrompt: sanitizedPrompt, useCase, targetModel, tone, framework });
-    const errorMessage = err instanceof Error ? err.message : String(err);
-    offlineResult.improvements.push(`Note: AI call failed (${errorMessage}). High-precision offline engine used.`);
+    const isTimeout = err instanceof Error && (err.name === 'AbortError' || err.name === 'TimeoutError');
+    const reason = isTimeout ? 'request timeout' : 'provider unavailable';
+    offlineResult.improvements.push(`Note: AI call failed (${reason}). High-precision offline engine used.`);
+    if (scrubResult.hasSecrets) {
+      offlineResult.scrubbedSecrets = scrubResult.detectedSecrets;
+    }
+    offlineResult.originalPrompt = scrubResult.hasSecrets ? sanitizedPrompt : rawPrompt;
     return offlineResult;
   }
 }

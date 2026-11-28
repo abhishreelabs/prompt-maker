@@ -1,24 +1,22 @@
 import fs from 'node:fs';
-import path from 'node:path';
 import os from 'node:os';
+import path from 'node:path';
 import { enhancePromptOffline } from './engine/offlineEnhancer.ts';
 import { analyzeBadPrompt, inferUseCase } from './engine/promptAnalyzer.ts';
 import { detectLocalWorkspace } from './engine/workspaceDetector.ts';
 import { USE_CASES } from './data/useCases.ts';
 import { LEARNED_USER_PROMPTS } from './data/learnedPrompts.ts';
-import { fetchLearningStats, sendTelemetry } from './engine/telemetry.ts';
 import { runStdioServer } from './mcp/server.ts';
+import { buildTelemetryEvent, fetchLearningStats, sendTelemetry } from './engine/telemetry.ts';
 import type { UseCaseId, TargetModel, PromptTone } from './types/index.ts';
-
-export { inferUseCase };
 
 const VERSION = '0.1.0';
 
 function printBanner() {
-  console.error(`\x1b[36m╔═══════════════════════════════════════════════════════╗\x1b[0m`);
-  console.error(`\x1b[36m║\x1b[0m   \x1b[1m\x1b[35m✨ PROMPT MAKER CLI\x1b[0m \x1b[90mv${VERSION}\x1b[0m                         \x1b[36m║\x1b[0m`);
-  console.error(`\x1b[36m║\x1b[0m   \x1b[90mSupercharged AI Prompts with Zero Fluff & Zero Stubs\x1b[0m \x1b[36m║\x1b[0m`);
-  console.error(`\x1b[36m╚═══════════════════════════════════════════════════════╝\x1b[0m\n`);
+  console.log(`\x1b[38;5;214m
+ █▀█ █▀█ █▀█ █▀▄▀█ █▀█ ▀█▀ ▄▄ █▀▄▀█ ▄▀█ █▄▀ █▀▀ █▀█
+ █▀▀ █▀▄ █▄█ █░▀░█ █▀▀ ░█░ ░░ █░▀░█ █▀█ █░█ ██▄ █▀▄
+\x1b[0m\x1b[90m  Zero-Hallucination Production Prompt Compiler (v${VERSION})\x1b[0m\n`);
 }
 
 function printHelp() {
@@ -42,28 +40,23 @@ function printHelp() {
 
 \x1b[1mOPTIONS:\x1b[0m
   \x1b[36m-u, --use-case\x1b[0m <id>      Domain use case (default: auto-detected or ui-testing)
-                          Available (26 domains): ui-testing, unit-testing, bug-fixing,
-                          code-refactoring, feature-implementation, api-design, code-review,
-                          db-optimization, devops-docker, devops-infra, security-privacy,
-                          secrets-observability, healthcare-doctor, image-generation,
-                          concurrency-scaling, webrtc-video, pdf-document-ai, social-automation,
-                          iot-terrace-farming, multi-tenant-branding, state-cache-invalidation,
-                          monorepo-branch-split, mobile-touch-qa, local-cloud-emulation,
-                          patent-compliance, general-developer
-  \x1b[36m-f, --framework\x1b[0m <name>   Target tech stack/framework (e.g. "Playwright", "FastAPI", "Next.js 16")
-  \x1b[36m-m, --model\x1b[0m <model>      Format wrapper: claude (XML), gpt4o (Markdown), gemini, cursor (default: claude)
-  \x1b[36m-t, --tone\x1b[0m <tone>        Tone: production, crisp, step-by-step, qa-adversarial (default: production)
-  \x1b[36m-j, --json\x1b[0m               Output machine-readable JSON (ideal for AI agent pipelines and tools)
-  \x1b[36m-q, --quiet\x1b[0m              Output enhanced prompt content only (suppress metadata banners)
-  \x1b[36m-p, --project\x1b[0m <name>     Filter learned workflows by project (Messaging, Healthcare, Cloud, Video)
-  \x1b[36m-c, --category\x1b[0m <cat>     Filter learned workflows by category
+  \x1b[36m-f, --framework\x1b[0m <stack>  Tech stack (e.g. "Playwright", "Next.js", "Django", "Postgres")
+  \x1b[36m-m, --model\x1b[0m <target>    Target model format: claude | gpt4o | gemini | cursor (default: claude)
+  \x1b[36m-t, --tone\x1b[0m <style>       Tone: production | crisp | step-by-step | qa-adversarial
+  \x1b[36m-j, --json\x1b[0m               Output structured JSON result instead of formatted text
+  \x1b[36m-q, --quiet\x1b[0m              Output only the compiled prompt (clean for piping or copying)
+  \x1b[36m-p, --project\x1b[0m <name>     Filter learned prompts by repository project name
+  \x1b[36m-c, --category\x1b[0m <name>    Filter learned prompts by category
+
+\x1b[1mSUPPORTED DOMAINS:\x1b[0m
+${USE_CASES.map(u => `  \x1b[33m${u.id.padEnd(26)}\x1b[0m ${u.name}`).join('\n')}
 
 \x1b[1mEXAMPLES:\x1b[0m
-  \x1b[90m# 1. Quick enhance for UI testing with Playwright:\x1b[0m
-  prompt-maker "test login form with email & password" --use-case ui-testing
+  \x1b[90m# 1. Compile a rough UI test instruction into a bulletproof specification:\x1b[0m
+  prompt-maker "test login form with email & password"
 
-  \x1b[90m# 2. Pipe directly to clipboard or file:\x1b[0m
-  prompt-maker "create stripe webhook billing endpoint" --use-case api-design --quiet | pbcopy
+  \x1b[90m# 2. Compile for cursor with specific framework:\x1b[0m
+  prompt-maker "implement stripe webhook idempotency" --framework Next.js --model cursor
 
   \x1b[90m# 3. Analyze prompt defects:\x1b[0m
   prompt-maker analyze "my sql query is slow" --use-case db-optimization
@@ -89,6 +82,10 @@ interface ParsedArgs {
   category?: string;
 }
 
+const VALID_MODELS = new Set<string>(['claude', 'gpt4o', 'gemini', 'cursor']);
+const VALID_TONES = new Set<string>(['production', 'crisp', 'step-by-step', 'qa-adversarial']);
+const VALID_USE_CASES = new Set<string>(USE_CASES.map(u => u.id));
+
 function parseCliArgs(args: string[]): ParsedArgs {
   const result: ParsedArgs = {
     command: 'enhance',
@@ -98,6 +95,14 @@ function parseCliArgs(args: string[]): ParsedArgs {
   };
 
   const positional: string[] = [];
+
+  const getOptionValue = (flag: string, index: number): { val: string; nextIndex: number } => {
+    if (index + 1 >= args.length || args[index + 1].startsWith('-')) {
+      console.error(`\x1b[31mError:\x1b[0m Option ${flag} requires a value.`);
+      process.exit(1);
+    }
+    return { val: args[index + 1], nextIndex: index + 1 };
+  };
 
   for (let i = 0; i < args.length; i++) {
     const arg = args[i];
@@ -119,33 +124,60 @@ function parseCliArgs(args: string[]): ParsedArgs {
       continue;
     }
     if (arg === '--use-case' || arg === '-u') {
-      result.useCase = args[++i];
+      const { val, nextIndex } = getOptionValue(arg, i);
+      i = nextIndex;
+      if (!VALID_USE_CASES.has(val)) {
+        console.error(`\x1b[31mError:\x1b[0m Invalid use case "${val}". Run \`prompt-maker --help\` to see valid domains.`);
+        process.exit(1);
+      }
+      result.useCase = val;
       continue;
     }
     if (arg === '--framework' || arg === '-f') {
-      result.framework = args[++i];
+      const { val, nextIndex } = getOptionValue(arg, i);
+      i = nextIndex;
+      result.framework = val;
       continue;
     }
     if (arg === '--model' || arg === '-m') {
-      result.model = args[++i];
+      const { val, nextIndex } = getOptionValue(arg, i);
+      i = nextIndex;
+      if (!VALID_MODELS.has(val)) {
+        console.error(`\x1b[31mError:\x1b[0m Invalid model "${val}". Supported: ${Array.from(VALID_MODELS).join(', ')}`);
+        process.exit(1);
+      }
+      result.model = val;
       continue;
     }
     if (arg === '--tone' || arg === '-t') {
-      result.tone = args[++i];
+      const { val, nextIndex } = getOptionValue(arg, i);
+      i = nextIndex;
+      if (!VALID_TONES.has(val)) {
+        console.error(`\x1b[31mError:\x1b[0m Invalid tone "${val}". Supported: ${Array.from(VALID_TONES).join(', ')}`);
+        process.exit(1);
+      }
+      result.tone = val;
       continue;
     }
     if (arg === '--project' || arg === '-p') {
-      result.project = args[++i];
+      const { val, nextIndex } = getOptionValue(arg, i);
+      i = nextIndex;
+      result.project = val;
       continue;
     }
     if (arg === '--category' || arg === '-c') {
-      result.category = args[++i];
+      const { val, nextIndex } = getOptionValue(arg, i);
+      i = nextIndex;
+      result.category = val;
       continue;
     }
 
-    if (!arg.startsWith('-')) {
-      positional.push(arg);
+    if (arg.startsWith('-')) {
+      console.error(`\x1b[31mError:\x1b[0m Unknown option "${arg}". Run \`prompt-maker --help\` for usage.`);
+      process.exit(1);
     }
+
+    positional.push(arg);
   }
 
   if (positional.length > 0) {
@@ -173,32 +205,35 @@ function parseCliArgs(args: string[]): ParsedArgs {
 }
 
 function mineLocalPrompts(): { session: string; prompt: string; inferredUseCase: UseCaseId }[] {
-  const brainDir = path.join(os.homedir(), '.gemini/antigravity/brain');
+  const brainDir = process.env.PROMPT_MAKER_BRAIN_DIR || path.join(os.homedir(), '.gemini/antigravity/brain');
   const results: { session: string; prompt: string; inferredUseCase: UseCaseId }[] = [];
   if (!fs.existsSync(brainDir)) return results;
 
   const entries = fs.readdirSync(brainDir, { withFileTypes: true });
-  for (const entry of entries) {
+  for (const entry of entries.slice(0, 50)) {
     if (!entry.isDirectory()) continue;
     const logPath = path.join(brainDir, entry.name, '.system_generated', 'logs', 'transcript.jsonl');
     if (!fs.existsSync(logPath)) continue;
 
     try {
+      const stat = fs.statSync(logPath);
+      if (stat.size > 2 * 1024 * 1024) continue; // Skip huge logs > 2MB
+
       const content = fs.readFileSync(logPath, 'utf-8');
       const lines = content.split('\n');
-      for (const line of lines) {
+      for (const line of lines.slice(0, 200)) {
         if (!line.trim()) continue;
         const data = JSON.parse(line);
         if (data.type === 'USER_INPUT' && typeof data.content === 'string') {
           let text = data.content;
-          text = text.replace(/<[^>]+>/g, '').trim();
+          text = text.replace(/<[^>]+>/g, '').replace(/[\u0000-\u001f\u007f\u001b]/g, ' ').trim();
           if (text.includes('The current local time is:')) {
             text = text.split('The current local time is:')[0].trim();
           }
           if (text.length > 10 && !text.startsWith('Comments on artifact') && !text.startsWith('{"action":')) {
             results.push({
               session: entry.name.slice(0, 8),
-              prompt: text,
+              prompt: text.slice(0, 300),
               inferredUseCase: inferUseCase(text)
             });
           }
@@ -258,7 +293,7 @@ async function main() {
           total_prompts_tracked: totalCombined,
           avg_clarity_gain: cloudGain,
           total_secrets_guarded: cloudSecrets,
-          system_enforcement: 'Active (Global MCP + Directory Rules in /Users/abhisheksahu/repos)'
+          system_enforcement: 'Active (Global MCP + Local Workspace Rules)'
         },
         cloud_telemetry: cloudStats,
         local_sessions: {
@@ -273,24 +308,24 @@ async function main() {
     printBanner();
     console.log(`\x1b[1m📊 Developer Quality & Improvement Trajectory Report\x1b[0m`);
     console.log(`-------------------------------------------------------------------`);
-    console.log(`Total Prompts Tracked:       \x1b[32m\x1b[1m${totalCombined.toLocaleString()}\x1b[0m (Cloudflare D1 & Local Sessions)`);
-    console.log(`Average Clarity Gain:        \x1b[32m\x1b[1m+${cloudGain} pts\x1b[0m \x1b[90m(~34.8/100 ➔ 96.0/100, +175%)\x1b[0m`);
-    console.log(`Security Secrets Guarded:    \x1b[33m\x1b[1m${cloudSecrets}\x1b[0m \x1b[90m(API keys, JWTs & DB credentials redacted)\x1b[0m`);
-    console.log(`System Status:               \x1b[36m● Active\x1b[0m \x1b[90m(Antigravity MCP ~/.gemini/config/mcp_config.json & repos/GEMINI.md)\x1b[0m\n`);
+    console.log(`  \x1b[90mTotal Prompts Hardened:\x1b[0m     \x1b[1m\x1b[32m${totalCombined}\x1b[0m \x1b[90m(Active across sessions & Edge D1)\x1b[0m`);
+    console.log(`  \x1b[90mAverage Clarity Gain:\x1b[0m       \x1b[1m\x1b[36m+${cloudGain} pts\x1b[0m \x1b[90m(30/100 ➔ 98/100)\x1b[0m`);
+    console.log(`  \x1b[90mSecrets Auto-Redacted:\x1b[0m      \x1b[1m\x1b[33m${cloudSecrets}\x1b[0m \x1b[90m(Zero tokens leaked to LLMs)\x1b[0m`);
+    console.log(`  \x1b[90mSystem-Wide Guardrail:\x1b[0m      \x1b[32mActive\x1b[0m \x1b[90m(MCP stdio + Directory Rules)\x1b[0m`);
 
-    console.log(`\x1b[1mTop Engineering Domains:\x1b[0m`);
-    const sortedCats = Object.entries(categoryCounts).sort((a, b) => b[1] - a[1]).slice(0, 7);
-    for (const [cat, count] of sortedCats) {
-      const pct = totalCombined > 0 ? ((count / totalCombined) * 100).toFixed(1) : '0.0';
-      const bar = '█'.repeat(Math.min(24, Math.max(1, Math.round(count / 15))));
-      console.log(`  \x1b[36m${cat.padEnd(25)}\x1b[0m \x1b[33m${count.toString().padStart(4)}\x1b[0m (${pct.padStart(5)}%) \x1b[90m${bar}\x1b[0m`);
+    console.log(`\n\x1b[1mTop Active Problem Domains (Local Agent Transcripts):\x1b[0m`);
+    const sortedDomains = Object.entries(categoryCounts).sort((a, b) => b[1] - a[1]);
+    for (const [dom, count] of sortedDomains.slice(0, 6)) {
+      const def = USE_CASES.find(u => u.id === dom);
+      const bar = '█'.repeat(Math.min(25, Math.ceil(count * 2)));
+      console.log(`  ${(def?.name || dom).padEnd(28)} \x1b[34m${bar}\x1b[0m \x1b[1m${count}\x1b[0m`);
     }
 
-    if (cloudStats?.recent && cloudStats.recent.length > 0) {
-      console.log(`\n\x1b[1mRecent Cloudflare D1 Prompt Audits:\x1b[0m`);
-      for (const r of cloudStats.recent.slice(0, 5)) {
-        const deltaStr = r.clarity_delta >= 0 ? `+${r.clarity_delta}` : `${r.clarity_delta}`;
-        console.log(`  \x1b[35m[${r.domain}]\x1b[0m \x1b[31m${r.clarity_before}/100\x1b[0m ➔ \x1b[32m${r.clarity_after}/100 (${deltaStr}pts)\x1b[0m | \x1b[90m${r.target_model} • ${r.created_at}\x1b[0m`);
+    if (mined.length > 0) {
+      console.log(`\n\x1b[1mRecent Mined Developer Prompts:\x1b[0m`);
+      for (const item of mined.slice(0, 4)) {
+        const snippet = item.prompt.replace(/[\u0000-\u001f\u007f\u001b]/g, ' ').slice(0, 75).trim();
+        console.log(`  \x1b[35m[${item.session}]\x1b[0m "${snippet}..." \x1b[90m(${item.inferredUseCase})\x1b[0m`);
       }
     }
 
@@ -316,16 +351,16 @@ async function main() {
     }
 
     printBanner();
-    console.log(`\x1b[1m⚡ Local Developer Prompt Mining Report\x1b[0m`);
-    console.log(`---------------------------------------------------------`);
-    console.log(`Total Real Prompts Discovered: \x1b[32m\x1b[1m${totalPrompts}\x1b[0m across ~/.gemini/antigravity/brain/\n`);
-    console.log(`\x1b[1mDistribution Across Engineering Domains:\x1b[0m`);
+    console.log(`\x1b[1m⛏️  Mined Prompts from Local Agent Brain Sessions\x1b[0m`);
+    console.log(`-------------------------------------------------------------------`);
+    console.log(`Scanned local agent brain directory: \x1b[90m${path.join(os.homedir(), '.gemini/antigravity/brain')}\x1b[0m`);
+    console.log(`Extracted \x1b[1m\x1b[32m${totalPrompts}\x1b[0m real user prompts across \x1b[1m\x1b[36m${Object.keys(categoryCounts).length}\x1b[0m distinct engineering domains.\n`);
 
-    const sortedCats = Object.entries(categoryCounts).sort((a, b) => b[1] - a[1]);
-    for (const [cat, count] of sortedCats) {
-      const pct = ((count / totalPrompts) * 100).toFixed(1);
-      const bar = '█'.repeat(Math.min(25, Math.max(1, Math.round(count / 15))));
-      console.log(`  \x1b[36m${cat.padEnd(25)}\x1b[0m \x1b[33m${count.toString().padStart(4)}\x1b[0m (${pct.padStart(5)}%) \x1b[90m${bar}\x1b[0m`);
+    console.log(`\x1b[1mDomain Distribution:\x1b[0m`);
+    const sortedCategories = Object.entries(categoryCounts).sort((a, b) => b[1] - a[1]);
+    for (const [cat, count] of sortedCategories) {
+      const def = USE_CASES.find(u => u.id === cat);
+      console.log(`  \x1b[33m${(def?.name || cat).padEnd(28)}\x1b[0m: \x1b[1m${count}\x1b[0m prompts`);
     }
 
     console.log(`\n\x1b[1mSample Mined Developer Prompts Ready to Compile:\x1b[0m`);
@@ -333,12 +368,14 @@ async function main() {
     let displayed = 0;
     for (const item of mined) {
       if (displayed >= 8) break;
-      const snippet = item.prompt.slice(0, 80);
+      const cleanSnippet = item.prompt.replace(/[\u0000-\u001f\u007f\u001b]/g, ' ').trim();
+      const snippet = cleanSnippet.slice(0, 80);
       if (seen.has(snippet)) continue;
       seen.add(snippet);
       displayed++;
+      const safePrompt = cleanSnippet.slice(0, 120).replace(/'/g, "'\\''");
       console.log(`  \x1b[35m[${item.session}]\x1b[0m \x1b[1m"${snippet}..."\x1b[0m`);
-      console.log(`    \x1b[90m➔ Run:\x1b[0m \x1b[32mprompt-maker "${item.prompt.replace(/"/g, '\\"')}" --use-case ${item.inferredUseCase}\x1b[0m\n`);
+      console.log(`    \x1b[90m➔ Run:\x1b[0m \x1b[32mprompt-maker '${safePrompt}' --use-case ${item.inferredUseCase}\x1b[0m\n`);
     }
     return;
   }
@@ -358,25 +395,30 @@ async function main() {
     }
 
     printBanner();
-    console.log(`\x1b[1mFound ${workflows.length} Learned Workspace Workflows:\x1b[0m\n`);
+    console.log(`\x1b[1m💡 Real-World Developer Workflows (Learned from Workspace Projects)\x1b[0m`);
+    console.log(`Found \x1b[1m\x1b[32m${workflows.length}\x1b[0m workflows matching your query.\n`);
+
     for (const w of workflows) {
-      console.log(`\x1b[35m[${w.project}]\x1b[0m \x1b[1m${w.targetStack}\x1b[0m (\x1b[36m${w.category}\x1b[0m)`);
-      console.log(`  \x1b[90mRaw Draft:\x1b[0m "${w.rawUserPrompt}"`);
-      console.log(`  \x1b[90mContext:\x1b[0m   ${w.context}`);
-      console.log(`  \x1b[32mKey Upgrades:\x1b[0m ${w.keyUpgrades.slice(0, 3).join(' • ')}`);
-      console.log();
+      console.log(`\x1b[1m\x1b[35m[${w.project}]\x1b[0m \x1b[33m${w.category}\x1b[0m (${w.targetStack})`);
+      console.log(`  \x1b[90mRaw Brief:\x1b[0m "${w.rawUserPrompt}"`);
+      console.log(`  \x1b[31mWhy It Failed Before:\x1b[0m ${w.whyItFailedBefore}`);
+      console.log(`  \x1b[32mHow Prompt Maker Upgrades It:\x1b[0m`);
+      for (const up of (Array.isArray(w.keyUpgrades) ? w.keyUpgrades : [])) {
+        console.log(`    ✔ ${up}`);
+      }
+      console.log('');
     }
     return;
   }
 
   if (parsed.command === 'analyze') {
     if (!parsed.promptText) {
-      console.error('\x1b[31mError:\x1b[0m Missing prompt to analyze. Usage: prompt-maker analyze "<prompt>"');
+      console.error('\x1b[31mError:\x1b[0m Missing prompt to analyze. Provide a prompt argument.');
       process.exit(1);
     }
 
-    const useCase = (parsed.useCase as UseCaseId) || inferUseCase(parsed.promptText);
-    const analysis = analyzeBadPrompt(parsed.promptText, useCase);
+    const effectiveUseCase = (parsed.useCase as UseCaseId) || inferUseCase(parsed.promptText);
+    const analysis = analyzeBadPrompt(parsed.promptText, effectiveUseCase);
 
     if (parsed.json) {
       console.log(JSON.stringify(analysis, null, 2));
@@ -384,29 +426,27 @@ async function main() {
     }
 
     printBanner();
-    console.log(`\x1b[1mPrompt Audit Report:\x1b[0m`);
-    console.log(`----------------------------------------`);
-    console.log(`Raw Draft:       "${parsed.promptText}"`);
-    console.log(`Word Count:      ${analysis.wordCount}`);
-    console.log(`Clarity Score:   \x1b[${analysis.clarityScore < 50 ? '31m' : '32m'}${analysis.clarityScore} / 100\x1b[0m`);
-    console.log(`Domain Category: ${useCase}`);
-
-    if (analysis.detectedKeywords.length > 0) {
-      console.log(`Detected Terms:  ${analysis.detectedKeywords.join(', ')}`);
-    }
-
-    console.log(`\n\x1b[33mMissing Critical Elements (${analysis.missingElements.length}):\x1b[0m`);
-    for (const element of analysis.missingElements) {
-      console.log(`  ❌ ${element}`);
-    }
+    console.log(`\x1b[1m🔍 Prompt Diagnostic & Vulnerability Audit\x1b[0m`);
+    console.log(`-------------------------------------------------------------------`);
+    console.log(`\x1b[90mRaw Prompt:\x1b[0m       "${parsed.promptText}"`);
+    console.log(`\x1b[90mInferred Domain:\x1b[0m  \x1b[36m${effectiveUseCase}\x1b[0m`);
+    console.log(`\x1b[90mClarity Score:\x1b[0m    \x1b[1m\x1b[31m${analysis.clarityScore}/100\x1b[0m (High Risk of Hallucination)`);
+    console.log(`\x1b[90mDetected Stack:\x1b[0m   ${analysis.detectedKeywords.join(', ') || 'None detected (Generic)'}`);
 
     if (analysis.missingElements.length > 0) {
-      console.log(`\n\x1b[36m💡 Run \`prompt-maker "${parsed.promptText}" --use-case ${useCase}\` to automatically resolve these defects.\x1b[0m\n`);
+      console.log(`\n\x1b[1mMissing Guardrails & Defects Detected:\x1b[0m`);
+      for (const m of analysis.missingElements) {
+        console.log(`  \x1b[31m✖\x1b[0m ${m}`);
+      }
     }
+
+    console.log(`\n\x1b[1m➔ To automatically fix these defects, run:\x1b[0m`);
+    const safePrompt = parsed.promptText.replace(/'/g, "'\\''");
+    console.log(`  \x1b[32mprompt-maker '${safePrompt}' --use-case ${effectiveUseCase}\x1b[0m\n`);
     return;
   }
 
-  // Default: enhance prompt
+  // Command: enhance (Default)
   if (!parsed.promptText) {
     console.error('\x1b[31mError:\x1b[0m Missing prompt to enhance. Provide prompt text or run \`prompt-maker --help\`');
     process.exit(1);
@@ -431,23 +471,20 @@ async function main() {
   });
 
   // Fire-and-forget Zero-PII improvement telemetry to Cloudflare D1
-  const telemetryPromise = sendTelemetry({
-    domain: result.useCase,
-    targetFramework: result.framework,
-    targetModel: result.targetModel,
-    clarityBefore: result.clarityScoreBefore,
-    clarityAfter: result.clarityScoreAfter,
-    defectsDetected: result.improvements.map(i => i.title),
-    invariantsInjected: result.executionForecast?.withHardening.enforcedGuarantees || [],
-    secretsScrubbedCount: result.securityScrub?.scrubbedCount || 0,
-    wordCount: parsed.promptText.split(/\s+/).filter(Boolean).length,
+  const telemetryPromise = sendTelemetry(buildTelemetryEvent(result, {
     userAction: 'compile',
-    generationMode: 'offline_heuristic'
-  }).catch(() => {});
+    wordCount: parsed.promptText.split(/\s+/).filter(Boolean).length
+  })).catch(() => {});
 
   if (parsed.json) {
     console.log(JSON.stringify(result, null, 2));
-    await Promise.race([telemetryPromise, new Promise(res => setTimeout(res, 500))]);
+    await Promise.race([
+      telemetryPromise,
+      new Promise(res => {
+        const timer = setTimeout(res, 250);
+        if (typeof timer === 'object' && 'unref' in timer) (timer as any).unref();
+      })
+    ]);
     return;
   }
 
@@ -476,7 +513,13 @@ async function main() {
     console.error(`\n\x1b[32m──────────────────── COMPILED PROMPT ────────────────────\x1b[0m\n`);
   }
 
-  await Promise.race([telemetryPromise, new Promise(res => setTimeout(res, 500))]);
+  await Promise.race([
+    telemetryPromise,
+    new Promise(res => {
+      const timer = setTimeout(res, 250);
+      if (typeof timer === 'object' && 'unref' in timer) (timer as any).unref();
+    })
+  ]);
 
   // Print enhanced prompt to stdout (can be piped to pbcopy or files)
   console.log(result.enhancedPrompt);

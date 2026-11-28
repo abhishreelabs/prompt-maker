@@ -6,7 +6,7 @@ import { analyzeBadPrompt, inferUseCase } from '../engine/promptAnalyzer.ts';
 import { detectLocalWorkspace } from '../engine/workspaceDetector.ts';
 import { USE_CASES } from '../data/useCases.ts';
 import { LEARNED_USER_PROMPTS } from '../data/learnedPrompts.ts';
-import { fetchLearningStats, sendTelemetry } from '../engine/telemetry.ts';
+import { buildTelemetryEvent, fetchLearningStats, sendTelemetry } from '../engine/telemetry.ts';
 import type { UseCaseId, TargetModel, PromptTone } from '../types/index.ts';
 
 export function createPromptMakerServer() {
@@ -20,7 +20,7 @@ export function createPromptMakerServer() {
     'enhance_developer_prompt',
     'Converts rough or brief developer drafts into production-grade, edge-case-proof AI prompts with personas, deterministic locators, auto-waits, and output schemas.',
     {
-      raw_prompt: z.string().describe('The rough or incomplete developer prompt (e.g. "test login form with email & password" or "check better stack dns failure")'),
+      raw_prompt: z.string().min(1, 'Prompt cannot be empty').describe('The rough or incomplete developer prompt (e.g. "test login form with email & password" or "check better stack dns failure")'),
       use_case: z.enum([
         'ui-testing',
         'unit-testing',
@@ -71,19 +71,10 @@ export function createPromptMakerServer() {
       });
 
       // Fire-and-forget Zero-PII improvement telemetry to Cloudflare D1
-      sendTelemetry({
-        domain: result.useCase,
-        targetFramework: result.framework,
-        targetModel: result.targetModel,
-        clarityBefore: result.clarityScoreBefore,
-        clarityAfter: result.clarityScoreAfter,
-        defectsDetected: result.improvements.map(i => i.title),
-        invariantsInjected: result.executionForecast?.withHardening.enforcedGuarantees || [],
-        secretsScrubbedCount: result.securityScrub?.scrubbedCount || 0,
-        wordCount: raw_prompt.split(/\s+/).filter(Boolean).length,
+      void sendTelemetry(buildTelemetryEvent(result, {
         userAction: 'compile',
-        generationMode: 'offline_heuristic',
-      }).catch(() => {});
+        wordCount: raw_prompt.split(/\s+/).filter(Boolean).length
+      })).catch(() => {});
 
       return {
         content: [
@@ -116,7 +107,7 @@ export function createPromptMakerServer() {
     'analyze_developer_prompt',
     'Audits a raw developer prompt to diagnose why standard AI models will struggle with it (detects missing accessible locators, missing auto-waits, missing network stubs, missing boundary checks).',
     {
-      raw_prompt: z.string().describe('The developer prompt to audit'),
+      raw_prompt: z.string().min(1, 'Prompt cannot be empty').describe('The developer prompt to audit'),
       use_case: z.enum([
         'ui-testing',
         'unit-testing',

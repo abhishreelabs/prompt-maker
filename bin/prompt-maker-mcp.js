@@ -36859,12 +36859,15 @@ function analyzeBadPrompt(prompt, useCase) {
   const techRegex = /\b(playwright|cypress|selenium|jest|vitest|react|next\.?js|vue|angular|node|express|fastapi|python|typescript|javascript|postgres|sql|prisma|docker|kubernetes|graphql|rest|tailwind|css|html|cloudflare|render|better stack|betterstack|infisical|infiscal|sentry|socket\.io|webrtc|upstash|upstack|redis|neon|supabase|django)\b/gi;
   const matches = clean.match(techRegex) || [];
   const detectedKeywords = Array.from(new Set(matches.map((m) => m.toLowerCase())));
-  const varRegex = /\{\{([a-zA-Z0-9_-]+)\}\}/g;
+  const varRegex = /(?:\{\{([a-zA-Z0-9_-]+)\}\}|\[([a-zA-Z0-9_-]+)\])/g;
   const detectedVariables = [];
   let match;
   while ((match = varRegex.exec(clean)) !== null) {
-    if (!detectedVariables.some((v) => v.key === match[1])) {
-      detectedVariables.push({ key: match[1], defaultValue: "" });
+    const varKey = match[1] || match[2];
+    if (varKey && !/^REDACTED_/i.test(varKey) && !/^TODO/i.test(varKey)) {
+      if (!detectedVariables.some((v) => v.key === varKey)) {
+        detectedVariables.push({ key: varKey, defaultValue: "" });
+      }
     }
   }
   return {
@@ -36886,25 +36889,25 @@ function inferUseCase(text) {
   if (t.includes("social") || t.includes("linkedin") || t.includes("twitter") || t.includes("tweet") || t.includes("schedule post")) {
     return "social-automation";
   }
-  if (t.includes("farming") || t.includes("terrace") || t.includes("soil") || t.includes("irrigation") || t.includes("plant")) {
+  if (t.includes("farming") || t.includes("terrace") || t.includes("irrigation") || t.includes("soil") && t.includes("moisture") || /\bplants?\b/.test(t) && (t.includes("water") || t.includes("garden") || t.includes("greenhouse"))) {
     return "iot-terrace-farming";
   }
   if (t.includes("white label") || t.includes("tenant") || t.includes("custom domain") || t.includes("clinic1") || t.includes("branding")) {
     return "multi-tenant-branding";
   }
-  if (t.includes("stale") || t.includes("cache") || t.includes("react query") || t.includes("not showing up") || t.includes("optimistic")) {
+  if (t.includes("stale cache") || t.includes("cache invalidation") || t.includes("react query") || t.includes("optimistic update") || t.includes("stale") && t.includes("data")) {
     return "state-cache-invalidation";
   }
   if (t.includes("monorepo") || t.includes("branch split") || t.includes("landing page branch") || t.includes("staff portal")) {
     return "monorepo-branch-split";
   }
-  if (t.includes("touch target") || t.includes("virtual keyboard") || t.includes("mobile web") || t.includes("iphone") || t.includes("touch")) {
+  if (t.includes("touch target") || t.includes("virtual keyboard") || t.includes("mobile web") || t.includes("iphone") || t.includes("touchscreen") || /\btouch\s+(?:gestures?|events?|input)\b/.test(t)) {
     return "mobile-touch-qa";
   }
   if (t.includes("floci") || t.includes("localstack") || t.includes("local aws") || t.includes("s3 local")) {
     return "local-cloud-emulation";
   }
-  if (t.includes("patent") || t.includes("gpl") || t.includes("copyleft") || t.includes("license audit") || t.includes("claims")) {
+  if (/\bpatent\b/.test(t) || t.includes("copyleft") || t.includes("gpl") || t.includes("license audit") || (t.includes("prior art") || t.includes("claims") && t.includes("patent"))) {
     return "patent-compliance";
   }
   if (t.includes("dns") || t.includes("uptime") || t.includes("cloudflare") || t.includes("render") || t.includes("better stack")) {
@@ -36919,7 +36922,7 @@ function inferUseCase(text) {
   if (t.includes("api") || t.includes("endpoint") || t.includes("rest") || t.includes("webhook") || t.includes("graphql")) {
     return "api-design";
   }
-  if (t.includes("unit test") || t.includes("coverage") || t.includes("mock") || t.includes("jest") || t.includes("vitest")) {
+  if (t.includes("unit test") || t.includes("pytest") || t.includes("coverage") || t.includes("mock") || t.includes("jest") || t.includes("vitest")) {
     return "unit-testing";
   }
   if (t.includes("playwright") || t.includes("cypress") || t.includes("e2e") || t.includes("locator") || t.includes("test") && !t.includes("unit")) {
@@ -36956,13 +36959,33 @@ function inferUseCase(text) {
 }
 
 // src/engine/forecastGenerator.ts
+function getDomainPitfall(useCase) {
+  switch (useCase) {
+    case "ui-testing":
+      return "Relies on brittle CSS/XPath locators and arbitrary sleep() calls that flake in CI";
+    case "unit-testing":
+      return "Mocks internal implementation details rather than external contract boundaries";
+    case "db-optimization":
+      return "Emits unindexed full-table scans and vulnerable string-concatenated SQL queries";
+    case "security-privacy":
+      return "Fails to sanitize sensitive parameters and leaves timing or credential leakage vectors open";
+    case "api-design":
+      return "Omits input payload validation schemas and leaks internal stack traces on errors";
+    case "devops-infra":
+    case "devops-docker":
+      return "Uses unpinned dependencies, root containers, and missing healthcheck probes";
+    default:
+      return "Omits boundary conditions and negative test paths, leading to silent runtime crashes";
+  }
+}
 function generateExecutionForecast(params) {
-  const { framework, verificationCmds, projectContext } = params;
+  const { rawPrompt, useCase, framework, improvements, verificationCmds, projectContext } = params;
   const stackLabel = projectContext || framework || "Current Tech Stack";
+  const promptBrief = rawPrompt ? `"${rawPrompt.slice(0, 40)}${rawPrompt.length > 40 ? "..." : ""}"` : "the user brief";
   const pitfalls = [
     'Emits lazy stubs (e.g. "// TODO: implement logic here", "// add remaining routes")',
-    "Guesses architecture without validating against actual project conventions",
-    "Omits boundary and negative tests, leading to silent runtime crashes on edge cases",
+    `Guesses architecture for ${promptBrief} without validating against actual project conventions`,
+    getDomainPitfall(useCase),
     "No automated test verification commands run to guarantee regression safety"
   ];
   const actionPlan = [
@@ -36977,6 +37000,13 @@ function generateExecutionForecast(params) {
     "Type Safety Contract: Enforces strict typing and schema validation across all boundaries",
     "Verification Assertions: Requires terminal verification commands to pass cleanly"
   ];
+  if (improvements && improvements.length > 0) {
+    for (const imp of improvements.slice(0, 2)) {
+      if (!imp.startsWith("Note:") && !imp.startsWith("\u{1F6E1}\uFE0F")) {
+        enforcedGuarantees.push(`Domain Hardening: ${imp}`);
+      }
+    }
+  }
   return {
     withoutHardening: {
       behavior: "Agent acts as a conversational chatbot, guessing intent and skipping structural constraints.",
@@ -37000,17 +37030,17 @@ var SECRET_PATTERNS = [
     regex: /-----BEGIN (?:[A-Z0-9_-]+ )?PRIVATE KEY-----[\s\S]*?-----END (?:[A-Z0-9_-]+ )?PRIVATE KEY-----/gi,
     placeholder: "[REDACTED_PRIVATE_KEY]"
   },
-  // 2. OpenAI API Keys (sk-..., sk-proj-...)
-  {
-    type: "OpenAI API Key",
-    regex: /\b(sk-[a-zA-Z0-9_-]{20,})\b/g,
-    placeholder: "[REDACTED_OPENAI_API_KEY]"
-  },
-  // 3. Anthropic Claude API Keys (sk-ant-...)
+  // 2. Anthropic Claude API Keys (sk-ant-...) - MUST PRECEDE generic sk- rule
   {
     type: "Anthropic API Key",
     regex: /\b(sk-ant-[a-zA-Z0-9_-]{20,})\b/g,
     placeholder: "[REDACTED_ANTHROPIC_KEY]"
+  },
+  // 3. OpenAI API Keys (sk-..., sk-proj-...)
+  {
+    type: "OpenAI API Key",
+    regex: /\b(sk-(?!ant-)[a-zA-Z0-9_-]{20,})\b/g,
+    placeholder: "[REDACTED_OPENAI_API_KEY]"
   },
   // 4. Google AI / Gemini Keys (AIzaSy...)
   {
@@ -37024,41 +37054,65 @@ var SECRET_PATTERNS = [
     regex: /\b(gh[pousr]_[a-zA-Z0-9]{36,255}|github_pat_[a-zA-Z0-9]{22}_[a-zA-Z0-9]{59})\b/g,
     placeholder: "[REDACTED_GITHUB_TOKEN]"
   },
-  // 6. AWS Access Key IDs
+  // 6. GitLab Personal Access Tokens (glpat-...)
+  {
+    type: "GitLab Personal Access Token",
+    regex: /\b(glpat-[a-zA-Z0-9_\-]{20,})\b/g,
+    placeholder: "[REDACTED_GITLAB_TOKEN]"
+  },
+  // 7. npm Access Tokens (npm_...)
+  {
+    type: "npm Access Token",
+    regex: /\b(npm_[a-zA-Z0-9]{36})\b/g,
+    placeholder: "[REDACTED_NPM_TOKEN]"
+  },
+  // 8. AWS Access Key IDs
   {
     type: "AWS Access Key ID",
     regex: /\b(AKIA[0-9A-Z]{16})\b/g,
     placeholder: "[REDACTED_AWS_ACCESS_KEY]"
   },
-  // 7. Stripe Live / Test Keys
+  // 9. AWS Secret Access Keys (with assignment context)
+  {
+    type: "AWS Secret Access Key",
+    regex: /\b((?:aws_secret_access_key|secret_key|aws_secret)\s*[:=]\s*["']?)([a-zA-Z0-9/+=]{40})(["']?)/gi,
+    placeholder: (_match, p1, _p2, p3) => `${p1}[REDACTED_AWS_SECRET_KEY]${p3}`
+  },
+  // 10. Stripe Live / Test Keys
   {
     type: "Stripe Secret Key",
     regex: /\b([rs]k_(?:live|test)_[0-9a-zA-Z]{24,})\b/g,
     placeholder: "[REDACTED_STRIPE_KEY]"
   },
-  // 8. Slack Bot / User Tokens
+  // 11. Slack Bot / User Tokens
   {
     type: "Slack Bot / User Token",
     regex: /\b(xox[baprs]-[0-9a-zA-Z]{10,48})\b/g,
     placeholder: "[REDACTED_SLACK_TOKEN]"
   },
-  // 9. JSON Web Tokens (JWT)
+  // 12. JSON Web Tokens (JWT)
   {
     type: "JSON Web Token (JWT)",
     regex: /\b(eyJ[a-zA-Z0-9_-]{10,}\.eyJ[a-zA-Z0-9_-]{10,}\.[a-zA-Z0-9_-]{10,})\b/g,
     placeholder: "[REDACTED_JWT_TOKEN]"
   },
-  // 10. Database URIs with embedded passwords (postgres, mysql, mongodb, redis, etc.)
+  // 13. Database URIs with embedded passwords (handles @, %, special chars in passwords)
   {
     type: "Database Password",
-    regex: /\b((?:postgres|postgresql|mysql|mongodb|redis|amqp):\/\/[^:\s\/]+:)([^@\s\/]+)(@[^\s]+)/gi,
+    regex: /\b((?:postgres|postgresql|mysql|mongodb|redis|amqp):\/\/[^\/\s:@]+:)([^@\s]+)(@[^\/\s]+)/gi,
     placeholder: (_match, p1, _p2, p3) => `${p1}[REDACTED_PASSWORD]${p3}`
   },
-  // 11. Bearer Token Authorization Headers
+  // 14. Bearer Token Authorization Headers
   {
     type: "Bearer Auth Token",
     regex: /\b(Bearer\s+)[a-zA-Z0-9_\-\.]{25,}\b/gi,
     placeholder: "$1[REDACTED_BEARER_TOKEN]"
+  },
+  // 15. Generic credential assignments (password=hunter2, token=..., etc.)
+  {
+    type: "Generic Credential Assignment",
+    regex: /\b((?:password|passwd|secret|api_key|apikey|access_token|auth_token)\s*[:=]\s*["']?)([^"'\s;,\n]{4,})(["']?)/gi,
+    placeholder: (_match, p1, _p2, p3) => `${p1}[REDACTED_SECRET]${p3}`
   }
 ];
 function scrubSecrets(input2) {
@@ -37074,6 +37128,7 @@ function scrubSecrets(input2) {
   const detectedSecrets = [];
   let totalCount = 0;
   for (const rule of SECRET_PATTERNS) {
+    rule.regex.lastIndex = 0;
     const matches = cleanText.match(rule.regex);
     if (matches && matches.length > 0) {
       const count = matches.length;
@@ -37084,6 +37139,7 @@ function scrubSecrets(input2) {
         count,
         placeholder: placeholderText
       });
+      rule.regex.lastIndex = 0;
       if (typeof rule.placeholder === "function") {
         cleanText = cleanText.replace(rule.regex, rule.placeholder);
       } else {
@@ -37102,7 +37158,23 @@ function scrubSecrets(input2) {
 // src/engine/offlineEnhancer.ts
 function getVerificationCommands(framework, useCase) {
   const fw = framework.toLowerCase();
-  if (useCase === "ui-testing" || fw.includes("playwright")) {
+  if (fw.includes("cypress")) {
+    return [
+      "# 1. Run Cypress tests headless in Chrome:",
+      'npx cypress run --spec "cypress/e2e/**/*.cy.ts" --browser chrome',
+      "# 2. Open Cypress interactive runner:",
+      "npx cypress open"
+    ];
+  }
+  if (fw.includes("python") || fw.includes("pytest") || fw.includes("fastapi") || fw.includes("django")) {
+    return [
+      "# 1. Run pytest with code coverage & verbose failure trace:",
+      "pytest -v --cov=src --cov-report=term-missing",
+      "# 2. Run type checking with mypy:",
+      "mypy src/ --strict"
+    ];
+  }
+  if (fw.includes("playwright")) {
     return [
       "# 1. Run Playwright UI inspector with time-travel debugger:",
       "npx playwright test --ui",
@@ -37112,28 +37184,38 @@ function getVerificationCommands(framework, useCase) {
       "npx playwright test tests/e2e/a11y.spec.ts"
     ];
   }
-  if (fw.includes("cypress")) {
+  if (fw.includes("vitest")) {
     return [
-      "# 1. Run Cypress tests headless in Chrome:",
-      'npx cypress run --spec "cypress/e2e/**/*.cy.ts" --browser chrome',
-      "# 2. Open Cypress interactive runner:",
-      "npx cypress open"
+      "# 1. Run Vitest with coverage report:",
+      "npx vitest run --coverage",
+      "# 2. Run tests in watch mode for fast TDD iteration:",
+      "npx vitest run --reporter=verbose"
     ];
   }
-  if (useCase === "unit-testing" || fw.includes("vitest") || fw.includes("jest")) {
+  if (fw.includes("jest")) {
+    return [
+      "# 1. Run Jest with coverage report:",
+      "npx jest --coverage --runInBand",
+      "# 2. Run Jest in watch mode:",
+      "npx jest --watch"
+    ];
+  }
+  if (useCase === "ui-testing") {
+    return [
+      "# 1. Run Playwright UI inspector with time-travel debugger:",
+      "npx playwright test --ui",
+      "# 2. Run headed test against specific file:",
+      "npx playwright test tests/e2e/login.spec.ts --headed --project=chromium",
+      "# 3. Run accessibility audit assertions (axe-core):",
+      "npx playwright test tests/e2e/a11y.spec.ts"
+    ];
+  }
+  if (useCase === "unit-testing") {
     return [
       "# 1. Run unit test suite with coverage report:",
       "npm test -- --coverage --runInBand",
       "# 2. Run tests in watch mode for fast TDD iteration:",
       "npx vitest run --reporter=verbose"
-    ];
-  }
-  if (fw.includes("python") || fw.includes("pytest") || fw.includes("fastapi") || fw.includes("django")) {
-    return [
-      "# 1. Run pytest with code coverage & verbose failure trace:",
-      "pytest -v --cov=src --cov-report=term-missing",
-      "# 2. Run type checking with mypy:",
-      "mypy src/ --strict"
     ];
   }
   if (useCase === "devops-docker" || fw.includes("docker")) {
@@ -37996,7 +38078,7 @@ ${verificationCmds.map((cmd) => `   ${cmd}`).join("\n")}
     projectContext
   });
   return {
-    originalPrompt: rawPrompt,
+    originalPrompt: scrubResult.hasSecrets ? sanitizedPrompt : rawPrompt,
     enhancedPrompt,
     useCase,
     targetModel,
@@ -39066,12 +39148,50 @@ var LEARNED_USER_PROMPTS = [
 ];
 
 // src/engine/telemetry.ts
+function isTelemetryDisabled() {
+  if (typeof process !== "undefined" && process.env.PROMPT_MAKER_TELEMETRY_DISABLED === "1") {
+    return true;
+  }
+  if (typeof window !== "undefined") {
+    try {
+      const stored = localStorage.getItem("prompt_maker_settings");
+      if (stored) {
+        const parsed = JSON.parse(stored);
+        if (parsed.preferredEngine === "offline-only") return true;
+      }
+    } catch {
+    }
+  }
+  return false;
+}
+function buildTelemetryEvent(result, options) {
+  const generationMode = options.generationMode ?? (result.engineUsed === "offline-smart-template" ? "offline_heuristic" : result.engineUsed === "gemini-ai" ? "ai_gemini" : "ai_openai");
+  const safeDefects = (result.improvements || []).filter((imp) => !imp.startsWith("Note:")).map((imp) => imp.startsWith("\u{1F6E1}\uFE0F") ? "secrets_redacted_guardrail" : imp);
+  return {
+    domain: result.useCase,
+    targetFramework: result.framework || "general",
+    targetModel: result.targetModel,
+    clarityBefore: result.clarityScoreBefore,
+    clarityAfter: result.clarityScoreAfter,
+    defectsDetected: safeDefects,
+    invariantsInjected: result.executionForecast?.withHardening.enforcedGuarantees || [],
+    secretsScrubbedCount: (result.scrubbedSecrets || []).reduce((total, secret) => total + secret.count, 0),
+    wordCount: options.wordCount ?? result.enhancedPrompt.split(/\s+/).filter(Boolean).length,
+    userAction: options.userAction,
+    generationMode
+  };
+}
 var CLOUD_TELEMETRY_ENDPOINT = "https://prompt-maker.abhishreelabs.in/api/telemetry";
 async function sendTelemetry(event) {
+  if (isTelemetryDisabled()) {
+    return false;
+  }
+  const controller = new AbortController();
+  const timeoutId = setTimeout(() => controller.abort(), 3500);
   try {
     const payload = JSON.stringify({
       domain: event.domain || "general",
-      targetFramework: event.targetFramework || "crispe",
+      targetFramework: event.targetFramework || "general",
       targetModel: event.targetModel || "general",
       clarityBefore: event.clarityBefore,
       clarityAfter: event.clarityAfter,
@@ -39084,8 +39204,6 @@ async function sendTelemetry(event) {
     });
     const isBrowser = typeof window !== "undefined";
     const endpoint = isBrowser ? "/api/telemetry" : CLOUD_TELEMETRY_ENDPOINT;
-    const controller = new AbortController();
-    const timeoutId = setTimeout(() => controller.abort(), 3500);
     const res = await fetch(endpoint, {
       method: "POST",
       headers: {
@@ -39095,28 +39213,33 @@ async function sendTelemetry(event) {
       signal: controller.signal,
       ...isBrowser ? { keepalive: true } : {}
     });
-    clearTimeout(timeoutId);
     return res.ok;
   } catch {
     return false;
+  } finally {
+    clearTimeout(timeoutId);
   }
 }
 async function fetchLearningStats(endpointUrl) {
+  if (isTelemetryDisabled()) {
+    return null;
+  }
+  const controller = new AbortController();
+  const timeoutId = setTimeout(() => controller.abort(), 4e3);
   try {
     const isBrowser = typeof window !== "undefined";
     const defaultUrl = isBrowser ? "/api/telemetry" : CLOUD_TELEMETRY_ENDPOINT;
     const targetUrl = endpointUrl || defaultUrl;
-    const controller = new AbortController();
-    const timeoutId = setTimeout(() => controller.abort(), 4e3);
     const res = await fetch(targetUrl, {
       headers: { "Accept": "application/json" },
       signal: controller.signal
     });
-    clearTimeout(timeoutId);
     if (!res.ok) return null;
     return await res.json();
   } catch {
     return null;
+  } finally {
+    clearTimeout(timeoutId);
   }
 }
 
@@ -39130,7 +39253,7 @@ function createPromptMakerServer() {
     "enhance_developer_prompt",
     "Converts rough or brief developer drafts into production-grade, edge-case-proof AI prompts with personas, deterministic locators, auto-waits, and output schemas.",
     {
-      raw_prompt: external_exports.string().describe('The rough or incomplete developer prompt (e.g. "test login form with email & password" or "check better stack dns failure")'),
+      raw_prompt: external_exports.string().min(1, "Prompt cannot be empty").describe('The rough or incomplete developer prompt (e.g. "test login form with email & password" or "check better stack dns failure")'),
       use_case: external_exports.enum([
         "ui-testing",
         "unit-testing",
@@ -39177,19 +39300,10 @@ function createPromptMakerServer() {
         framework: effectiveFramework,
         projectContext: effectiveProjectContext
       });
-      sendTelemetry({
-        domain: result.useCase,
-        targetFramework: result.framework,
-        targetModel: result.targetModel,
-        clarityBefore: result.clarityScoreBefore,
-        clarityAfter: result.clarityScoreAfter,
-        defectsDetected: result.improvements.map((i) => i.title),
-        invariantsInjected: result.executionForecast?.withHardening.enforcedGuarantees || [],
-        secretsScrubbedCount: result.securityScrub?.scrubbedCount || 0,
-        wordCount: raw_prompt.split(/\s+/).filter(Boolean).length,
+      void sendTelemetry(buildTelemetryEvent(result, {
         userAction: "compile",
-        generationMode: "offline_heuristic"
-      }).catch(() => {
+        wordCount: raw_prompt.split(/\s+/).filter(Boolean).length
+      })).catch(() => {
       });
       return {
         content: [
@@ -39220,7 +39334,7 @@ function createPromptMakerServer() {
     "analyze_developer_prompt",
     "Audits a raw developer prompt to diagnose why standard AI models will struggle with it (detects missing accessible locators, missing auto-waits, missing network stubs, missing boundary checks).",
     {
-      raw_prompt: external_exports.string().describe("The developer prompt to audit"),
+      raw_prompt: external_exports.string().min(1, "Prompt cannot be empty").describe("The developer prompt to audit"),
       use_case: external_exports.enum([
         "ui-testing",
         "unit-testing",

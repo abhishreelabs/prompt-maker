@@ -109,12 +109,15 @@ export function analyzeBadPrompt(prompt: string, useCase: UseCaseId): PromptAnal
   const detectedKeywords = Array.from(new Set(matches.map(m => m.toLowerCase())));
 
   // Detect variables like {{var}} or [var]
-  const varRegex = /\{\{([a-zA-Z0-9_-]+)\}\}/g;
+  const varRegex = /(?:\{\{([a-zA-Z0-9_-]+)\}\}|\[([a-zA-Z0-9_-]+)\])/g;
   const detectedVariables: { key: string; defaultValue: string }[] = [];
   let match;
   while ((match = varRegex.exec(clean)) !== null) {
-    if (!detectedVariables.some(v => v.key === match![1])) {
-      detectedVariables.push({ key: match[1], defaultValue: '' });
+    const varKey = match[1] || match[2];
+    if (varKey && !/^REDACTED_/i.test(varKey) && !/^TODO/i.test(varKey)) {
+      if (!detectedVariables.some(v => v.key === varKey)) {
+        detectedVariables.push({ key: varKey, defaultValue: '' });
+      }
     }
   }
 
@@ -138,25 +141,25 @@ export function inferUseCase(text: string): UseCaseId {
   if (t.includes('social') || t.includes('linkedin') || t.includes('twitter') || t.includes('tweet') || t.includes('schedule post')) {
     return 'social-automation';
   }
-  if (t.includes('farming') || t.includes('terrace') || t.includes('soil') || t.includes('irrigation') || t.includes('plant')) {
+  if (t.includes('farming') || t.includes('terrace') || t.includes('irrigation') || (t.includes('soil') && t.includes('moisture')) || (/\bplants?\b/.test(t) && (t.includes('water') || t.includes('garden') || t.includes('greenhouse')))) {
     return 'iot-terrace-farming';
   }
   if (t.includes('white label') || t.includes('tenant') || t.includes('custom domain') || t.includes('clinic1') || t.includes('branding')) {
     return 'multi-tenant-branding';
   }
-  if (t.includes('stale') || t.includes('cache') || t.includes('react query') || t.includes('not showing up') || t.includes('optimistic')) {
+  if (t.includes('stale cache') || t.includes('cache invalidation') || t.includes('react query') || t.includes('optimistic update') || (t.includes('stale') && t.includes('data'))) {
     return 'state-cache-invalidation';
   }
   if (t.includes('monorepo') || t.includes('branch split') || t.includes('landing page branch') || t.includes('staff portal')) {
     return 'monorepo-branch-split';
   }
-  if (t.includes('touch target') || t.includes('virtual keyboard') || t.includes('mobile web') || t.includes('iphone') || t.includes('touch')) {
+  if (t.includes('touch target') || t.includes('virtual keyboard') || t.includes('mobile web') || t.includes('iphone') || t.includes('touchscreen') || /\btouch\s+(?:gestures?|events?|input)\b/.test(t)) {
     return 'mobile-touch-qa';
   }
   if (t.includes('floci') || t.includes('localstack') || t.includes('local aws') || t.includes('s3 local')) {
     return 'local-cloud-emulation';
   }
-  if (t.includes('patent') || t.includes('gpl') || t.includes('copyleft') || t.includes('license audit') || t.includes('claims')) {
+  if (/\bpatent\b/.test(t) || t.includes('copyleft') || t.includes('gpl') || t.includes('license audit') || (t.includes('prior art') || (t.includes('claims') && t.includes('patent')))) {
     return 'patent-compliance';
   }
   if (t.includes('dns') || t.includes('uptime') || t.includes('cloudflare') || t.includes('render') || t.includes('better stack')) {
@@ -171,7 +174,7 @@ export function inferUseCase(text: string): UseCaseId {
   if (t.includes('api') || t.includes('endpoint') || t.includes('rest') || t.includes('webhook') || t.includes('graphql')) {
     return 'api-design';
   }
-  if (t.includes('unit test') || t.includes('coverage') || t.includes('mock') || t.includes('jest') || t.includes('vitest')) {
+  if (t.includes('unit test') || t.includes('pytest') || t.includes('coverage') || t.includes('mock') || t.includes('jest') || t.includes('vitest')) {
     return 'unit-testing';
   }
   if (t.includes('playwright') || t.includes('cypress') || t.includes('e2e') || t.includes('locator') || (t.includes('test') && !t.includes('unit'))) {

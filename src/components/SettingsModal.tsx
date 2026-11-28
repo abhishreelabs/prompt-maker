@@ -171,8 +171,8 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
                         : 'border-slate-200 dark:border-slate-800 text-slate-600 dark:text-slate-400 hover:border-slate-300'
                     }`}
                   >
-                    <span className="block text-xs">Session Only (RAM)</span>
-                    <span className="block text-[10px] text-slate-500 dark:text-slate-400">Purged on tab close</span>
+                    <span className="block text-xs">Browser SessionStorage</span>
+                    <span className="block text-[10px] text-slate-500 dark:text-slate-400">Scoped to tab session; cleared on close</span>
                   </button>
                   <button
                     type="button"

@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { useState, useEffect } from 'react';
 import type { PromptTransformationResult } from '../types/index.ts';
 import { MODEL_PRESETS } from '../data/models.ts';
 import confetti from 'canvas-confetti';
@@ -17,9 +17,10 @@ import {
   Layers,
   FileCheck,
   ThumbsUp,
-  ThumbsDown
+  ThumbsDown,
+  X
 } from 'lucide-react';
-import { sendTelemetry } from '../engine/telemetry.ts';
+import { buildTelemetryEvent, sendTelemetry } from '../engine/telemetry.ts';
 
 interface GoodPromptOutputProps {
   result: PromptTransformationResult | null;
@@ -31,80 +32,68 @@ export const GoodPromptOutput: React.FC<GoodPromptOutputProps> = ({
   isTransforming
 }) => {
   const [copied, setCopied] = useState(false);
+  const [copyError, setCopyError] = useState(false);
   const [activeTab, setActiveTab] = useState<'formatted' | 'raw' | 'breakdown' | 'diff'>('formatted');
   const [variableValues, setVariableValues] = useState<Record<string, string>>({});
   const [feedbackStatus, setFeedbackStatus] = useState<'positive' | 'negative' | null>(null);
+
+  useEffect(() => {
+    setVariableValues({});
+    setFeedbackStatus(null);
+    setCopied(false);
+    setCopyError(false);
+  }, [result?.timestamp]);
 
   const handleFeedback = (type: 'positive' | 'negative') => {
     if (!result || feedbackStatus) return;
     setFeedbackStatus(type);
     const finalPrompt = getProcessedPrompt();
-    sendTelemetry({
-      domain: result.useCase,
-      targetFramework: result.framework,
-      targetModel: result.targetModel,
-      clarityBefore: result.analysis.clarityScoreBefore,
-      clarityAfter: result.analysis.clarityScoreAfter,
-      defectsDetected: result.analysis.defectsIdentified.map(d => d.type),
-      invariantsInjected: result.analysis.invariantsInjected,
-      secretsScrubbedCount: result.analysis.secretsScrubbedCount || 0,
-      wordCount: finalPrompt.split(/\s+/).filter(Boolean).length,
+    void sendTelemetry(buildTelemetryEvent(result, {
       userAction: type === 'positive' ? 'feedback_positive' : 'feedback_negative',
-      generationMode: result.engineUsed === 'offline-smart-template' ? 'offline_heuristic' : 'ai_gemini'
-    });
+      wordCount: finalPrompt.split(/\s+/).filter(Boolean).length
+    }));
   };
 
-  const handleCopy = () => {
+  const handleCopy = async () => {
     if (!result) return;
     const finalPrompt = getProcessedPrompt();
-    navigator.clipboard.writeText(finalPrompt);
-    setCopied(true);
-
-    sendTelemetry({
-      domain: result.useCase,
-      targetFramework: result.framework,
-      targetModel: result.targetModel,
-      clarityBefore: result.analysis.clarityScoreBefore,
-      clarityAfter: result.analysis.clarityScoreAfter,
-      defectsDetected: result.analysis.defectsIdentified.map(d => d.type),
-      invariantsInjected: result.analysis.invariantsInjected,
-      secretsScrubbedCount: result.analysis.secretsScrubbedCount || 0,
-      wordCount: finalPrompt.split(/\s+/).filter(Boolean).length,
-      userAction: 'copy',
-      generationMode: result.engineUsed === 'offline-smart-template' ? 'offline_heuristic' : 'ai_gemini'
-    });
 
     try {
-      confetti({
-        particleCount: 50,
-        spread: 60,
-        origin: { y: 0.8 },
-        colors: ['#3b82f6', '#10b981', '#8b5cf6', '#ffffff']
-      });
-    } catch {
-      // Fallback
-    }
+      await navigator.clipboard.writeText(finalPrompt);
+      setCopied(true);
+      setCopyError(false);
+      void sendTelemetry(buildTelemetryEvent(result, {
+        userAction: 'copy',
+        wordCount: finalPrompt.split(/\s+/).filter(Boolean).length
+      }));
 
-    setTimeout(() => setCopied(false), 2000);
+      try {
+        confetti({
+          particleCount: 50,
+          spread: 60,
+          origin: { y: 0.8 },
+          colors: ['#3b82f6', '#10b981', '#8b5cf6', '#ffffff']
+        });
+      } catch {
+        // Confetti is decorative and must not block copying.
+      }
+
+      setTimeout(() => setCopied(false), 2000);
+    } catch {
+      setCopied(false);
+      setCopyError(true);
+      setTimeout(() => setCopyError(false), 3000);
+    }
   };
 
   const handleDownload = () => {
     if (!result) return;
     const finalPrompt = getProcessedPrompt();
 
-    sendTelemetry({
-      domain: result.useCase,
-      targetFramework: result.framework,
-      targetModel: result.targetModel,
-      clarityBefore: result.analysis.clarityScoreBefore,
-      clarityAfter: result.analysis.clarityScoreAfter,
-      defectsDetected: result.analysis.defectsIdentified.map(d => d.type),
-      invariantsInjected: result.analysis.invariantsInjected,
-      secretsScrubbedCount: result.analysis.secretsScrubbedCount || 0,
-      wordCount: finalPrompt.split(/\s+/).filter(Boolean).length,
+    void sendTelemetry(buildTelemetryEvent(result, {
       userAction: 'export',
-      generationMode: result.engineUsed === 'offline-smart-template' ? 'offline_heuristic' : 'ai_gemini'
-    });
+      wordCount: finalPrompt.split(/\s+/).filter(Boolean).length
+    }));
 
     const blob = new Blob([finalPrompt], { type: 'text/markdown;charset=utf-8' });
     const url = URL.createObjectURL(blob);
@@ -117,28 +106,25 @@ export const GoodPromptOutput: React.FC<GoodPromptOutputProps> = ({
     URL.revokeObjectURL(url);
   };
 
-  const handleCopyAsSystem = () => {
+  const handleCopyAsSystem = async () => {
     if (!result) return;
     const finalPrompt = getProcessedPrompt();
-
-    sendTelemetry({
-      domain: result.useCase,
-      targetFramework: result.framework,
-      targetModel: result.targetModel,
-      clarityBefore: result.analysis.clarityScoreBefore,
-      clarityAfter: result.analysis.clarityScoreAfter,
-      defectsDetected: result.analysis.defectsIdentified.map(d => d.type),
-      invariantsInjected: result.analysis.invariantsInjected,
-      secretsScrubbedCount: result.analysis.secretsScrubbedCount || 0,
-      wordCount: finalPrompt.split(/\s+/).filter(Boolean).length,
-      userAction: 'export',
-      generationMode: result.engineUsed === 'offline-smart-template' ? 'offline_heuristic' : 'ai_gemini'
-    });
-
     const systemPromptFormat = `// AI System Instruction / .cursorrules\n${finalPrompt}`;
-    navigator.clipboard.writeText(systemPromptFormat);
-    setCopied(true);
-    setTimeout(() => setCopied(false), 2000);
+
+    try {
+      await navigator.clipboard.writeText(systemPromptFormat);
+      setCopied(true);
+      setCopyError(false);
+      void sendTelemetry(buildTelemetryEvent(result, {
+        userAction: 'export',
+        wordCount: finalPrompt.split(/\s+/).filter(Boolean).length
+      }));
+      setTimeout(() => setCopied(false), 2000);
+    } catch {
+      setCopied(false);
+      setCopyError(true);
+      setTimeout(() => setCopyError(false), 3000);
+    }
   };
 
   const handleVariableChange = (key: string, val: string) => {
@@ -150,8 +136,8 @@ export const GoodPromptOutput: React.FC<GoodPromptOutputProps> = ({
     let text = result.enhancedPrompt;
     Object.entries(variableValues).forEach(([key, val]) => {
       if (val.trim()) {
-        const regex = new RegExp(`\\{\\{${key}\\}\\}`, 'g');
-        text = text.replace(regex, val);
+        const regex = new RegExp(`(\\{\\{${key}\\}\\}|\\[${key}\\])`, 'g');
+        text = text.replace(regex, () => val);
       }
     });
     return text;
@@ -379,19 +365,26 @@ export const GoodPromptOutput: React.FC<GoodPromptOutputProps> = ({
             type="button"
             onClick={handleCopy}
             className={`w-full sm:w-auto order-first sm:order-last flex items-center justify-center space-x-2 px-5 py-2.5 rounded-xl text-xs sm:text-sm font-outfit font-extrabold transition-all shadow-lg tactile-btn cursor-pointer min-h-[42px] ${
-              copied
-                ? 'bg-emerald-500 text-black shadow-emerald-500/20'
-                : 'bg-emerald-400 hover:bg-emerald-300 text-black shadow-emerald-400/20'
+              copyError
+                ? 'bg-rose-500 text-white shadow-rose-500/20'
+                : copied
+                  ? 'bg-emerald-500 text-black shadow-emerald-500/20'
+                  : 'bg-emerald-400 hover:bg-emerald-300 text-black shadow-emerald-400/20'
             }`}
           >
-            {copied ? (
+            {copyError ? (
               <>
-                <Check className="w-4 h-4" />
+                <X className="w-4 h-4 shrink-0" />
+                <span>Copy Failed (Permission Denied)</span>
+              </>
+            ) : copied ? (
+              <>
+                <Check className="w-4 h-4 shrink-0" />
                 <span>Copied Hardened Prompt! 🎉</span>
               </>
             ) : (
               <>
-                <Copy className="w-4 h-4" />
+                <Copy className="w-4 h-4 shrink-0" />
                 <span>Copy Hardened Prompt</span>
               </>
             )}

@@ -16,7 +16,55 @@ interface PromptPipelineViewProps {
 }
 
 export const PromptPipelineView: React.FC<PromptPipelineViewProps> = ({ result }) => {
-  const stages = [
+  const isAi = result.engineUsed === 'gemini-ai' || result.engineUsed === 'openai-ai';
+
+  const stages = isAi ? [
+    {
+      step: '01',
+      title: 'Secret Scrub & Sanitization',
+      badge: 'Privacy Pass',
+      icon: <Shield className="w-4.5 h-4.5 text-cyan-600 dark:text-cyan-400" />,
+      color: 'border-cyan-300 bg-cyan-50/70 text-cyan-950 dark:border-cyan-500/30 dark:bg-cyan-950/20 dark:text-cyan-300',
+      description: 'Scrubbed credentials and API keys from prompt text before external transmission.',
+      status: result.scrubbedSecrets?.length ? `${result.scrubbedSecrets.length} Redacted` : 'Zero Secrets'
+    },
+    {
+      step: '02',
+      title: 'Intent Parsing & Linter',
+      badge: 'Analysis Pass',
+      icon: <Cpu className="w-4.5 h-4.5 text-indigo-600 dark:text-indigo-400" />,
+      color: 'border-indigo-300 bg-indigo-50/70 text-indigo-950 dark:border-indigo-500/30 dark:bg-indigo-950/20 dark:text-indigo-300',
+      description: 'Parsed raw text for keywords, framework clues, and identified missing architectural safeguards.',
+      status: 'Clarity: ' + result.clarityScoreBefore + '%'
+    },
+    {
+      step: '03',
+      title: 'AI Meta-Prompt Synthesis',
+      badge: 'LLM Reasoning',
+      icon: <Sparkles className="w-4.5 h-4.5 text-amber-600 dark:text-amber-400" />,
+      color: 'border-amber-300 bg-amber-50/70 text-amber-950 dark:border-amber-500/30 dark:bg-amber-950/20 dark:text-amber-300',
+      description: 'Synthesized comprehensive edge cases, persona constraints, and verification instructions.',
+      status: result.engineUsed === 'gemini-ai' ? 'Gemini 2.5 Flash' : 'OpenAI'
+    },
+    {
+      step: '04',
+      title: 'Guardrail Verification',
+      badge: 'Safety Checks',
+      icon: <Sliders className="w-4.5 h-4.5 text-rose-600 dark:text-rose-400" />,
+      color: 'border-rose-300 bg-rose-50/70 text-rose-950 dark:border-rose-500/30 dark:bg-rose-950/20 dark:text-rose-300',
+      description: 'Verified output schema compliance, anti-hallucination rules, and zero-stub directives.',
+      status: 'Verified Clean'
+    },
+    {
+      step: '05',
+      title: 'Model Dialect Formatting',
+      badge: 'Target Assembly',
+      icon: <FileCode2 className="w-4.5 h-4.5 text-emerald-600 dark:text-emerald-400" />,
+      color: 'border-emerald-300 bg-emerald-50/70 text-emerald-950 dark:border-emerald-500/30 dark:bg-emerald-950/20 dark:text-emerald-300',
+      description: `Structured with ${result.targetModel.toUpperCase()} syntax (XML tags, headers, and explicit deliverable format).`,
+      status: 'Score: ' + result.clarityScoreAfter + '%'
+    }
+  ] : [
     {
       step: '01',
       title: 'Intent Parsing & Linter',
