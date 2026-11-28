@@ -39534,7 +39534,7 @@ async function runStdioServer() {
 }
 
 // src/cli.ts
-var VERSION = "0.1.0";
+var VERSION = "0.1.1";
 function printBanner() {
   console.log(`\x1B[38;5;214m
  \u2588\u2580\u2588 \u2588\u2580\u2588 \u2588\u2580\u2588 \u2588\u2580\u2584\u2580\u2588 \u2588\u2580\u2588 \u2580\u2588\u2580 \u2584\u2584 \u2588\u2580\u2584\u2580\u2588 \u2584\u2580\u2588 \u2588\u2584\u2580 \u2588\u2580\u2580 \u2588\u2580\u2588

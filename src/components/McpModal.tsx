@@ -32,10 +32,10 @@ export const McpModal: React.FC<McpModalProps> = ({ isOpen, onClose }) => {
       title: 'Terminal CLI (Instant execution via npx or global npm)',
       filename: 'Terminal / Shell',
       content: `# 1. Run instantly via npx (zero installation required):
-npx @abhishreelabs/prompt-maker "test login form with email & password" --use-case ui-testing
+npx @s.engineerabhisheksahu/prompt-maker "test login form with email & password" --use-case ui-testing
 
 # 2. Or install globally for fast local command-line usage:
-npm install -g @abhishreelabs/prompt-maker
+npm install -g @s.engineerabhisheksahu/prompt-maker
 
 # 3. Enhance prompts directly from anywhere:
 prompt-maker "create stripe checkout webhook endpoint" --use-case api-design --quiet | pbcopy`
@@ -48,7 +48,7 @@ prompt-maker "create stripe checkout webhook endpoint" --use-case api-design --q
           mcpServers: {
             'prompt-maker': {
               command: 'npx',
-              args: ['-y', '@abhishreelabs/prompt-maker', 'mcp']
+              args: ['-y', '@s.engineerabhisheksahu/prompt-maker', 'mcp']
             }
           }
         },
@@ -64,7 +64,7 @@ prompt-maker "create stripe checkout webhook endpoint" --use-case api-design --q
           mcpServers: {
             'prompt-maker': {
               command: 'npx',
-              args: ['-y', '@abhishreelabs/prompt-maker', 'mcp']
+              args: ['-y', '@s.engineerabhisheksahu/prompt-maker', 'mcp']
             }
           }
         },
@@ -80,7 +80,7 @@ prompt-maker "create stripe checkout webhook endpoint" --use-case api-design --q
           mcpServers: {
             'prompt-maker': {
               command: 'npx',
-              args: ['-y', '@abhishreelabs/prompt-maker', 'mcp']
+              args: ['-y', '@s.engineerabhisheksahu/prompt-maker', 'mcp']
             }
           }
         },
@@ -199,7 +199,7 @@ prompt-maker "create stripe checkout webhook endpoint" --use-case api-design --q
         {/* Footer */}
         <div className="p-4 border-t border-slate-200 dark:border-slate-800 bg-slate-50 dark:bg-slate-950/40 flex flex-col sm:flex-row items-center justify-between gap-3 text-xs text-slate-500">
           <div className="flex items-center space-x-2">
-            <span className="truncate max-w-[280px]">CLI / MCP: <code className="font-mono text-slate-700 dark:text-slate-400">npx @abhishreelabs/prompt-maker</code></span>
+            <span className="truncate max-w-[280px]">CLI / MCP: <code className="font-mono text-slate-700 dark:text-slate-400">npx @s.engineerabhisheksahu/prompt-maker</code></span>
             <span>&bull;</span>
             <a
               href="https://github.com/abhishreelabs/prompt-maker#readme"
