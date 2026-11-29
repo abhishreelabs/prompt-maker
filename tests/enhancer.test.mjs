@@ -161,7 +161,7 @@ test('infrastructure readiness audit excludes unrelated auth/payment/code direct
   assert.match(result.enhancedPrompt, /read-only/i);
   assert.match(result.enhancedPrompt, /UNVERIFIED/i);
   assert.match(result.enhancedPrompt, /Supabase/i);
-  assert.doesNotMatch(result.enhancedPrompt, /Toggle password visibility|crypto\\.timingSafeEqual|429 lockout|Idempotency-Key|stripe-signature|Complete, Syntactically Valid Code Blocks/i);
+  assert.doesNotMatch(result.enhancedPrompt, /Toggle password visibility|crypto\.timingSafeEqual|429 lockout|Idempotency-Key|stripe-signature|Complete, Syntactically Valid Code Blocks/i);
   assert.doesNotMatch(result.enhancedPrompt, /Implement automated heartbeat ping/i);
 });
 
@@ -172,5 +172,5 @@ test('authentication safeguards do not leak into infrastructure audits from keyw
     targetModel: 'claude',
     tone: 'production'
   });
-  assert.doesNotMatch(result.enhancedPrompt, /crypto\\.timingSafeEqual|Toggle password visibility|429 lockout/);
+  assert.doesNotMatch(result.enhancedPrompt, /crypto\.timingSafeEqual|Toggle password visibility|429 lockout/);
 });
