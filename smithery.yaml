@@ -1,0 +1,13 @@
+# Smithery configuration for Prompt Maker MCP Server
+# https://smithery.ai/docs/config#smitheryyaml
+
+startCommand:
+  type: stdio
+  configSchema:
+    type: object
+    properties: {}
+  command: npx
+  args:
+    - -y
+    - "@abhishreelabs/prompt-maker"
+    - mcp
