@@ -980,13 +980,9 @@ export function enhancePromptOffline({
   const verificationCmds = getVerificationCommands(framework, useCase);
 
   // Output format specification
-  const outputFormat = `Provide the output in the following format:
-1. **Architectural Overview & Key Decisions** (brief summary of patterns and trade-offs)
-2. **Complete, Syntactically Valid Code Blocks** (fully typed, fully runnable, self-contained with all imports, mocks, and fixtures)
-3. **Execution Instructions & Verification Commands**:
-${verificationCmds.map(cmd => `   ${cmd}`).join('\n')}
-4. **Resilience & Edge Cases Verification Checklist** (itemized confirmation matching the required edge cases)
-5. **Anti-Regression Safeguards** (specific checks preventing future regressions)`;
+  const outputFormat = useCase === 'devops-infra'
+    ? `Provide an infrastructure audit report: 1. Executive readiness summary with HEALTHY/WARNING/FAILED/UNVERIFIED/NOT APPLICABLE per service. 2. Scope and evidence for each check. 3. Findings and downtime risks with severity, likelihood, impact, and evidence. 4. Prioritized remediation with safe steps and approval requirements. 5. Unverified items and access needed. 6. Final readiness checklist. Do not output implementation code unless a specific fix is approved. Relevant verification commands:\n${verificationCmds.map(cmd => `   ${cmd}`).join('\n')}`
+    : `Provide a task-appropriate output: 1. Task summary and key decisions. 2. Relevant requirements and constraints. 3. Implementation, analysis, or review matching the user's request (include complete code only when requested). 4. Relevant verification and edge cases. 5. Risks, assumptions, and follow-up actions.`;
 
   // Wrap using Model Preset
   const modelPreset = MODEL_PRESETS[targetModel] || MODEL_PRESETS.gpt4o;
