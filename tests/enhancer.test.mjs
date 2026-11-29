@@ -147,3 +147,30 @@ test('enhancePromptOffline redacts sensitive credentials and attaches guardrail 
   assert.ok(!result.enhancedPrompt.includes('secretPass'));
   assert.ok(result.improvements.some(i => i.includes('Redacted')));
 });
+
+
+test('infrastructure readiness audit excludes unrelated auth/payment/code directives', () => {
+  const result = enhancePromptOffline({
+    rawPrompt: 'Before I close the session, check whether Cloudflare, Render and Supabase are configured correctly and nothing will go down. Review login, password, JWT, API and database references only where relevant to the infrastructure audit.',
+    useCase: 'devops-infra',
+    targetModel: 'claude',
+    tone: 'production',
+    framework: 'Cloudflare + Render + Supabase + Better Stack'
+  });
+  assert.match(result.enhancedPrompt, /readiness|reliability audit/i);
+  assert.match(result.enhancedPrompt, /read-only/i);
+  assert.match(result.enhancedPrompt, /UNVERIFIED/i);
+  assert.match(result.enhancedPrompt, /Supabase/i);
+  assert.doesNotMatch(result.enhancedPrompt, /Toggle password visibility|crypto\\.timingSafeEqual|429 lockout|Idempotency-Key|stripe-signature|Complete, Syntactically Valid Code Blocks/i);
+  assert.doesNotMatch(result.enhancedPrompt, /Implement automated heartbeat ping/i);
+});
+
+test('authentication safeguards do not leak into infrastructure audits from keyword mentions', () => {
+  const result = enhancePromptOffline({
+    rawPrompt: 'Audit infrastructure configuration and inspect auth, login, password, JWT and session references as dependencies only.',
+    useCase: 'devops-infra',
+    targetModel: 'claude',
+    tone: 'production'
+  });
+  assert.doesNotMatch(result.enhancedPrompt, /crypto\\.timingSafeEqual|Toggle password visibility|429 lockout/);
+});
