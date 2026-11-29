@@ -33,6 +33,50 @@ Prompt Maker transforms your draft into an **exhaustive, flake-free specificatio
 
 ---
 
+## 📦 Installation & Setup
+
+### Option 1: Instant execution via `npx` (No installation needed)
+You can run any Prompt Maker command directly with `npx`:
+
+```bash
+# Enhance a prompt immediately:
+npx @abhishreelabs/prompt-maker "test login form with email & password" --use-case ui-testing
+
+# Analyze a raw prompt for defects:
+npx @abhishreelabs/prompt-maker analyze "my sql query is slow" --use-case db-optimization
+
+# View telemetry stats & clarity gain:
+npx @abhishreelabs/prompt-maker stats
+```
+
+### Option 2: Install globally via `npm`
+To install the `prompt-maker` CLI tool globally on your system:
+
+```bash
+# Using npm
+npm install -g @abhishreelabs/prompt-maker
+
+# Using pnpm
+pnpm add -g @abhishreelabs/prompt-maker
+
+# Using yarn
+yarn global add @abhishreelabs/prompt-maker
+```
+
+Verify your installation:
+```bash
+prompt-maker --version
+```
+
+### Option 3: Install as a project dependency
+To use the CLI scripts or MCP bundle inside your repository:
+
+```bash
+npm install -D @abhishreelabs/prompt-maker
+```
+
+---
+
 ## 🛠️ Four Ways to Use Prompt Maker
 
 ### 1. 🖥️ Standalone Terminal CLI (`prompt-maker`)
