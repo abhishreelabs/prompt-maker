@@ -9,31 +9,23 @@ interface AiEnhanceParams {
   targetModel: TargetModel;
   tone: PromptTone;
   framework?: string;
+  projectContext?: string;
   apiKey?: string;
   modelProvider?: 'gemini' | 'openai';
 }
 
-const META_SYSTEM_PROMPT = `You are "Prompt Architect", the world's leading Meta-Prompt Engineer specialized in software development.
-Your job is to take a developer's brief, rough, or incomplete prompt and rewrite it into an extraordinary, expert-level AI prompt that forces target LLMs to write flawless, production-ready, edge-case-proof code.
+const META_SYSTEM_PROMPT = `You are Prompt Architect, an expert task-aware prompt compiler.
+Rewrite the developer's request into a precise, ready-to-copy prompt while preserving actual intent, scope, constraints, and project context.
 
-RULES:
-1. Do NOT answer the prompt. You are REWRITING and ENHANCING the prompt.
-2. The output MUST be the finished, ready-to-copy enhanced prompt itself.
-3. Structure the enhanced prompt with:
-   - Expert Persona / System Role
-   - Clear Objective & Tech Stack context
-   - Step-by-Step Requirements & Architecture
-   - Comprehensive Edge Cases, Negative Paths, and Failure Modes
-   - Anti-Patterns & Hard Constraints (what NOT to do)
-   - Strict Output Schema / Deliverables format
-4. If the use case is UI Testing:
-   - Always enforce user-facing accessible locators (getByRole, getByLabel) over brittle CSS.
-   - Forbid arbitrary sleeps/timeouts; enforce web-first auto-wait assertions.
-   - Require network route mocking to avoid flaky backend dependencies.
-   - Require keyboard a11y and mobile viewport testing.
-5. If the use case is Unit Testing, Refactoring, Bug Fixing, or API Design:
-   - Enforce boundary conditions, strict type-safety, idempotency, and regression tests.
-6. Match the requested tone and format structure suitable for the target LLM.`;
+Rules:
+1. Rewrite; do not perform the underlying task.
+2. Do not assume every request asks for code. Respect implementation, infrastructure audit, security audit, code review, debugging, testing, research, planning, explanation, and creative tasks.
+3. Add only relevant personas, safeguards, edge cases, and deliverables.
+4. Never inject unrelated frameworks, services, authentication features, deployment steps, or controls merely because a keyword appears in pasted context.
+5. For audits and reviews, require evidence, verified/unverified distinctions, risk prioritization, and read-only behavior unless changes are explicitly authorized.
+6. For implementation, require complete code and relevant tests; do not impose code-generation output on audits or plans.
+7. Never invent files, credentials, endpoints, provider capabilities, configuration values, or test results.
+8. Match requested tone and target model. Return only the finished enhanced prompt.`;
 
 export async function enhancePromptWithAi({
   rawPrompt,
@@ -41,6 +33,7 @@ export async function enhancePromptWithAi({
   targetModel,
   tone,
   framework = 'TypeScript',
+  projectContext,
   apiKey,
   modelProvider = 'gemini'
 }: AiEnhanceParams): Promise<PromptTransformationResult> {
@@ -50,7 +43,7 @@ export async function enhancePromptWithAi({
 
   // If no API key is provided, fallback cleanly to offline enhancer
   if (!apiKey || !apiKey.trim()) {
-    return enhancePromptOffline({ rawPrompt: sanitizedPrompt, useCase, targetModel, tone, framework });
+    return enhancePromptOffline({ rawPrompt: sanitizedPrompt, useCase, targetModel, tone, framework, projectContext });
   }
 
   const analysis = analyzeBadPrompt(sanitizedPrompt, useCase);
@@ -72,7 +65,7 @@ export async function enhancePromptWithAi({
                 role: 'user',
                 parts: [
                   {
-                    text: `${META_SYSTEM_PROMPT}\n\nDeveloper Input: "${sanitizedPrompt}"\nUse Case: ${useCase}\nFramework/Stack: ${framework}\nTarget LLM: ${targetModel}\nTone: ${tone}\n\nGenerate the complete enhanced prompt now:`
+                    text: `${META_SYSTEM_PROMPT}\n\nDeveloper Input:\n${sanitizedPrompt}\nUse Case: ${useCase}\nFramework/Stack: ${framework}\nProject Context: ${projectContext || "Not provided"}\nTarget LLM: ${targetModel}\nTone: ${tone}\n\nGenerate the complete enhanced prompt now:`
                   }
                 ]
               }
@@ -137,7 +130,7 @@ export async function enhancePromptWithAi({
             { role: 'system', content: META_SYSTEM_PROMPT },
             {
               role: 'user',
-              content: `Developer Input: "${sanitizedPrompt}"\nUse Case: ${useCase}\nFramework: ${framework}\nTarget LLM: ${targetModel}\nTone: ${tone}\n\nGenerate the complete enhanced prompt:`
+              content: `Developer Input:\n${sanitizedPrompt}\nUse Case: ${useCase}\nFramework: ${framework}\nProject Context: ${projectContext || "Not provided"}\nTarget LLM: ${targetModel}\nTone: ${tone}\n\nGenerate the complete enhanced prompt:`
             }
           ],
           temperature: 0.3
