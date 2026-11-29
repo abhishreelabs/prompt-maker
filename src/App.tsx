@@ -217,6 +217,7 @@ export function App() {
           targetModel,
           tone,
           framework,
+          projectContext,
           apiKey: settings.geminiApiKey || settings.openaiApiKey,
           modelProvider: settings.geminiApiKey ? 'gemini' : 'openai'
         });
