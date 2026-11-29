@@ -906,9 +906,20 @@ export function enhancePromptOffline({
       improvements.push('Added defensive input handling');
   }
 
+  // Keyword matches are not enough: only apply safeguards relevant to the selected task.
+  const safeguardUseCases: Record<string, UseCaseId[]> = {
+    'Authentication & Session Security': ['feature-implementation', 'security-privacy', 'api-design'],
+    'Payment & Financial Integrity': ['feature-implementation', 'api-design'],
+    'Data Grid & Pagination Resilience': ['feature-implementation', 'ui-testing'],
+    'Accessible Modal & Dialog Interactions': ['feature-implementation', 'ui-testing'],
+    'Hardened Containerization': ['devops-docker'],
+    'Database Execution & Optimization': ['db-optimization'],
+    'API Contract & Resilient Semantics': ['api-design']
+  };
   // Dynamic Keyword & Safeguard Injections
   for (const safeguard of DYNAMIC_SAFEGUARDS) {
-    if (safeguard.matcher.test(trimmed)) {
+    const allowedUseCases = safeguardUseCases[safeguard.categoryName] || [];
+    if (allowedUseCases.includes(useCase) && safeguard.matcher.test(trimmed)) {
       // Append instructions and edge cases if not already present
       for (const inst of safeguard.instructions) {
         if (!instructions.includes(inst)) {
@@ -946,11 +957,15 @@ export function enhancePromptOffline({
     improvements.push('Injected adversarial QA edge-cases to stress-test system boundaries');
   }
 
-  // Universal Production Constraints (Zero-Stub & Anti-Hallucination Guarantees)
-  constraints.push('ZERO-STUB DIRECTIVE: Emit complete, production-ready, unbroken code. NEVER output comments like "// TODO: implement logic", "// Add remaining routes here", "/* handle other cases */", or "...rest of code". Every function, test, and type definition must be fully written.');
-  constraints.push('ANTI-HALLUCINATION GUARD: Use only verified, stable library packages, methods, and types. Do not invent non-existent helper methods, deprecated flags, or synthetic dependencies.');
-  constraints.push('DEFENSIVE PROGRAMMING: All external boundaries (user inputs, network responses, file system reads, environment variables) must be defensively validated before property access.');
-  improvements.push('Enforced Zero-Stub guarantee and anti-hallucination guardrails');
+  // Universal quality constraints are task-aware; code-only rules must not pollute audits.
+  constraints.push('ANTI-HALLUCINATION GUARD: Do not invent project files, provider settings, endpoints, credentials, package APIs, or test results. Label assumptions and unavailable evidence.');
+  if (!['devops-infra', 'code-review', 'bug-fixing', 'general-developer'].includes(useCase)) {
+    constraints.push('DEFENSIVE PROGRAMMING: Validate external inputs and boundaries where relevant to the requested implementation.');
+    constraints.push('ZERO-STUB DIRECTIVE: When writing code, provide complete implementations for the requested scope; do not use TODOs or omitted sections as substitutes.');
+    improvements.push('Applied implementation-appropriate completeness guardrails');
+  } else if (useCase === 'devops-infra') {
+    improvements.push('Kept the request in audit mode without unrelated code-generation directives');
+  }
 
   // Concrete verification commands tailored to framework & useCase
   const verificationCmds = getVerificationCommands(framework, useCase);
