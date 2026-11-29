@@ -2,7 +2,7 @@
   "mcpServers": {
     "prompt-maker": {
       "command": "npx",
-      "args": ["-y", "@s.engineerabhisheksahu/prompt-maker", "mcp"]
+      "args": ["-y", "@abhishreelabs/prompt-maker", "mcp"]
     }
   }
 }
