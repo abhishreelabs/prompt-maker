@@ -92,8 +92,7 @@ export async function enhancePromptWithAi({
       const improvements = [
         'Meta-Prompt synthesized using Gemini 3 Flash',
         'Autonomous edge-case discovery based on your specific requirements',
-        'Enforced role-based accessibility and zero-flake locators',
-        'Strict output schema and verification steps'
+        'Applied task-specific requirements and relevant verification steps'
       ];
 
       if (scrubResult.hasSecrets) {
@@ -107,6 +106,7 @@ export async function enhancePromptWithAi({
         targetModel,
         tone,
         framework,
+        projectContext,
         scrubbedSecrets: scrubResult.hasSecrets ? scrubResult.detectedSecrets : undefined,
         clarityScoreBefore: analysis.clarityScore,
         clarityScoreAfter: 98,
@@ -150,8 +150,7 @@ export async function enhancePromptWithAi({
 
       const improvements = [
         'Meta-Prompt synthesized with OpenAI',
-        'Autonomous edge-case and boundary parameterization',
-        'Strict output schema and anti-pattern enforcement'
+        'Applied task-specific constraints and relevant verification steps'
       ];
 
       if (scrubResult.hasSecrets) {
@@ -176,7 +175,7 @@ export async function enhancePromptWithAi({
     }
   } catch (err: unknown) {
     console.warn('AI enhancement error, falling back to offline template engine');
-    const offlineResult = enhancePromptOffline({ rawPrompt: sanitizedPrompt, useCase, targetModel, tone, framework });
+    const offlineResult = enhancePromptOffline({ rawPrompt: sanitizedPrompt, useCase, targetModel, tone, framework, projectContext });
     const isTimeout = err instanceof Error && (err.name === 'AbortError' || err.name === 'TimeoutError');
     const reason = isTimeout ? 'request timeout' : 'provider unavailable';
     offlineResult.improvements.push(`Note: AI call failed (${reason}). High-precision offline engine used.`);
