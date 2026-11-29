@@ -159,10 +159,24 @@ export function inferUseCase(text: string): UseCaseId {
   if (t.includes('floci') || t.includes('localstack') || t.includes('local aws') || t.includes('s3 local')) {
     return 'local-cloud-emulation';
   }
-  if (/\bpatent\b/.test(t) || t.includes('copyleft') || t.includes('gpl') || t.includes('license audit') || (t.includes('prior art') || (t.includes('claims') && t.includes('patent')))) {
+  if (t.includes('patent') || t.includes('copyleft') || t.includes('gpl') || t.includes('license audit') || (t.includes('prior art') || (t.includes('claims') && t.includes('patent')))) {
     return 'patent-compliance';
   }
-  if (t.includes('dns') || t.includes('uptime') || t.includes('cloudflare') || t.includes('render') || t.includes('better stack')) {
+  // Infrastructure, Cloud, and Service Health / Availability Checks
+  if (
+    t.includes('supabase') ||
+    t.includes('dns') ||
+    t.includes('uptime') ||
+    t.includes('cloudflare') ||
+    t.includes('render') ||
+    t.includes('better stack') ||
+    t.includes('nothing will go down') ||
+    t.includes('nothing goes down') ||
+    (t.includes('check') && (t.includes('setup') || t.includes('configured') || t.includes('configuration') || t.includes('services') || t.includes('service'))) ||
+    t.includes('health check') ||
+    t.includes('status check') ||
+    t.includes('keep-alive')
+  ) {
     return 'devops-infra';
   }
   if (t.includes('docker') || t.includes('dockerfile') || t.includes('container') || t.includes('k8s') || t.includes('kubernetes')) {

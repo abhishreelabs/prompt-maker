@@ -2,7 +2,7 @@ import React, { useEffect, useRef, useState } from 'react';
 import type { UseCaseId, TargetModel, PromptTone } from '../types/index.ts';
 import { USE_CASES } from '../data/useCases.ts';
 import { MODEL_PRESETS } from '../data/models.ts';
-import { analyzeBadPrompt } from '../engine/promptAnalyzer.ts';
+import { analyzeBadPrompt, inferUseCase } from '../engine/promptAnalyzer.ts';
 import { scrubSecrets } from '../engine/secretScrubber.ts';
 import {
   FileText,
@@ -110,6 +110,7 @@ export const BadPromptInput: React.FC<BadPromptInputProps> = ({
   const [activeGroup, setActiveGroup] = useState<'testing' | 'ops' | 'security' | 'apps' | 'features'>('testing');
   const [showConfig, setShowConfig] = useState(false);
   const [isFullscreen, setIsFullscreen] = useState(false);
+  const [hasManuallySelectedDomain, setHasManuallySelectedDomain] = useState(false);
 
   // Groups covering all 26 supported domains
   const groups: Record<'testing' | 'ops' | 'security' | 'apps' | 'features', { label: string; ids: UseCaseId[] }> = {
@@ -135,6 +136,27 @@ export const BadPromptInput: React.FC<BadPromptInputProps> = ({
     }
   };
 
+  // Real-time automatic domain detection as the developer types
+  useEffect(() => {
+    if (hasManuallySelectedDomain || !rawPrompt.trim() || rawPrompt.length < 8) return;
+
+    const detected = inferUseCase(rawPrompt);
+    if (detected && detected !== useCase) {
+      setUseCase(detected);
+      const def = USE_CASES.find(u => u.id === detected);
+      if (def) {
+        setFramework(def.defaultFramework);
+      }
+      // Ensure the parent group tab automatically switches to match the detected domain
+      for (const [groupKey, groupDef] of Object.entries(groups)) {
+        if (groupDef.ids.includes(detected)) {
+          setActiveGroup(groupKey as keyof typeof groups);
+          break;
+        }
+      }
+    }
+  }, [rawPrompt, hasManuallySelectedDomain]);
+
   const liveAnalysis = analyzeBadPrompt(rawPrompt, useCase);
   const liveSecrets = scrubSecrets(rawPrompt);
 
@@ -149,6 +171,7 @@ export const BadPromptInput: React.FC<BadPromptInputProps> = ({
   }, [rawPrompt]);
 
   const handleUseCaseChange = (id: UseCaseId) => {
+    setHasManuallySelectedDomain(true);
     setUseCase(id);
     const def = USE_CASES.find(u => u.id === id);
     if (def) {
@@ -437,7 +460,10 @@ export const BadPromptInput: React.FC<BadPromptInputProps> = ({
           <div className="flex items-center space-x-2 w-full xs:w-auto">
             <button
               type="button"
-              onClick={() => setRawPrompt('')}
+              onClick={() => {
+                setRawPrompt('');
+                setHasManuallySelectedDomain(false);
+              }}
               className="flex-1 xs:flex-initial flex items-center justify-center space-x-1.5 px-3 py-2 rounded-xl text-xs font-outfit font-semibold text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-white hover:bg-slate-100 dark:hover:bg-white/[0.06] transition-colors cursor-pointer"
             >
               <Trash2 className="w-3.5 h-3.5" />

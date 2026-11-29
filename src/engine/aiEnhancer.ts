@@ -58,7 +58,7 @@ export async function enhancePromptWithAi({
   try {
     if (modelProvider === 'gemini') {
       const response = await fetch(
-        'https://generativelanguage.googleapis.com/v1beta/models/gemini-2.5-flash:generateContent',
+        'https://generativelanguage.googleapis.com/v1beta/models/gemini-3-flash-preview:generateContent',
         {
           method: 'POST',
           headers: {
@@ -78,8 +78,8 @@ export async function enhancePromptWithAi({
               }
             ],
             generationConfig: {
-              temperature: 0.3,
-              maxOutputTokens: 2500
+              temperature: 0.2,
+              maxOutputTokens: 3000
             }
           })
         }
@@ -97,7 +97,7 @@ export async function enhancePromptWithAi({
       }
 
       const improvements = [
-        'Meta-Prompt synthesized using Gemini 2.5 Flash',
+        'Meta-Prompt synthesized using Gemini 3 Flash',
         'Autonomous edge-case discovery based on your specific requirements',
         'Enforced role-based accessibility and zero-flake locators',
         'Strict output schema and verification steps'
