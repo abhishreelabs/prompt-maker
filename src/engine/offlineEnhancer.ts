@@ -351,10 +351,14 @@ export function enhancePromptOffline({
   const role = roles[useCase] || roles['general-developer'];
 
   // Derive specialized objective
-  const objective = `Transform the following developer requirement into an exhaustive, production-grade implementation:\n"${trimmed}"\n\nEnsure complete type safety, defensive validation, testability, and adherence to modern standards using ${framework}.`;
+  const objective = useCase === 'devops-infra'
+    ? `Perform an evidence-based readiness and reliability audit of the existing infrastructure. Inspect before changing anything, identify services actually in use, verify each applicable service, report evidence-backed status and downtime risks, and propose safe remediation without production changes unless explicitly approved. Original request: "${trimmed}"`
+    : `Transform the requirement into a task-appropriate prompt. Preserve the user's intent; do not assume they want code if they asked for an audit, diagnosis, review, explanation, or plan. "${trimmed}" Use ${framework} only where relevant, and add code requirements only when implementation is requested.`;
 
   // Context & assumptions
-  let context = `Target Framework: ${framework}\nDesign Pattern: Modern idiomatic patterns with zero deprecated APIs or anti-patterns.\nTarget Audience: Senior Engineering Team.\nClarity & Completeness: Self-contained, runnable, and defensively programmed.`;
+  let context = useCase === 'devops-infra'
+    ? `Task Mode: READ-ONLY INFRASTRUCTURE AUDIT. Target Stack: ${framework}. Distinguish verified, failed, warning, unverified, and not-applicable checks. Never claim provider health without evidence. Do not deploy, modify DNS, rotate secrets, delete resources, or change production settings without explicit approval. Verify current provider documentation for plan limits and inactivity policies.`
+    : `Target Framework: ${framework}. Follow the user's requested task type; do not turn audits, reviews, or debugging into feature implementation. Add only safeguards relevant to the requested task.`;
   if (projectContext) {
     context += `\nTarget Workspace / Project Context: ${projectContext}\nAdherence: Strictly conform to existing files, directory layout, dependencies, and code style in this project.`;
   }
@@ -562,23 +566,28 @@ export function enhancePromptOffline({
 
     case 'devops-infra':
       instructions = [
-        `Diagnose and configure Cloudflare DNS, Render deployment, and Better Stack uptime monitoring for ${framework}.`,
-        'Verify Cloudflare Proxied (Orange Cloud) vs DNS-Only (Grey Cloud) configuration for uptime probe compatibility.',
-        'Implement automated heartbeat ping / cron worker to prevent free-tier inactivity sleep (e.g. Upstash Redis, Render).',
-        'Provide exact CLI verification commands (dig +trace, curl -Iv, nslookup) to validate DNS propagation and SSL certificate status.'
+        'Inventory infrastructure actually referenced by the repository and supplied context; do not assume every named provider is in use.',
+        'Audit applicable DNS, domain, proxy, SSL/TLS, hosting/deployments, environment configuration, database/API connectivity, monitoring, backups, scheduled jobs, and external dependencies.',
+        'Use read-only provider dashboards, APIs, repository configuration, logs, and safe network probes where access is available; state when access is unavailable.',
+        'Check current provider documentation and plan limits for quotas, inactivity, sleep, suspension, backup retention, and recovery implications.',
+        'For every check, record evidence, method, result, impact, and recommended next step.'
       ];
       edgeCases = [
-        'DNS lookup failure (NXDOMAIN / SERVFAIL) due to CNAME flattening or stale TTL cache.',
-        'Better Stack uptime alerts triggering false alarms due to Cloudflare DDoS bot challenge.',
-        'Render cold-start latency (50-60s) triggering premature gateway timeout (504).'
+        'DNS NXDOMAIN/SERVFAIL, stale TTL, incorrect CNAME/A/AAAA records, proxy incompatibility, or certificate/hostname mismatch.',
+        'Deployment failure, unhealthy service, failed health check, missing environment variable, or unexpected cold start.',
+        'Database/API unavailability, connection exhaustion, quota limits, backup gaps, or provider maintenance.',
+        'Monitoring false positives, missing alert destinations, stale checks, and unmonitored critical endpoints.',
+        'Free-tier inactivity or resource limits that may affect availability; verify current provider policy rather than assuming periodic pings are permitted.'
       ];
       constraints = [
-        'Zero-cost tier priority: solution must run within free-tier quotas without requiring paid enterprise infrastructure.',
-        'Never expose origin server IP directly; ensure Cloudflare DDoS protection remains intact.'
+        'READ-ONLY BY DEFAULT: do not change DNS, deploy, restart production services, rotate secrets, modify databases, or delete resources without explicit approval.',
+        'Never expose secret values, tokens, database URLs, or private origin addresses in output.',
+        'Never claim zero downtime or guaranteed availability. Mark inaccessible checks UNVERIFIED and explain remaining uncertainty.',
+        'Do not create artificial keep-alive traffic or heartbeat jobs unless explicitly requested and confirmed compliant with provider policies.'
       ];
-      improvements.push('Diagnosed Cloudflare proxy vs DNS-only probe conflict');
-      improvements.push('Injected zero-cost automated keep-alive cron architecture');
-      improvements.push('Added exact terminal DNS diagnostic commands');
+      improvements.push('Converted infrastructure setup into an evidence-based readiness audit');
+      improvements.push('Added read-only-by-default and provider-policy guardrails');
+      improvements.push('Added explicit verified/unverified status and downtime risk reporting');
       break;
 
     case 'security-privacy':
