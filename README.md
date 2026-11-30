@@ -123,7 +123,7 @@ prompt-maker mcp
 ### 2. ⚡ Antigravity AI Agent Skill (`SKILL.md`)
 Tracked in `skills/prompt-maker/SKILL.md` (and installed to `~/.gemini/antigravity/skills/prompt-maker/SKILL.md`).
 
-Antigravity coding agents automatically activate this skill when asked to write tests, build APIs, fix bugs, or optimize performance. The agent calls `prompt-maker` internally to compile a rock-solid specification before writing code, guaranteeing zero hallucinated packages and zero placeholder stubs.
+Antigravity coding agents automatically activate this skill when asked to write tests, build APIs, fix bugs, audit infrastructure, research options, or optimize performance. The agent calls `prompt-maker` internally to compile a task-appropriate specification that preserves intent, project context, and relevant safeguards without assuming every request needs code.
 
 ---
 

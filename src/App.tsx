@@ -161,7 +161,9 @@ export function App() {
     const safeItem: PromptTransformationResult = {
       ...item,
       originalPrompt: scrubSecrets(item.originalPrompt).cleanText,
-      enhancedPrompt: scrubSecrets(item.enhancedPrompt).cleanText
+      enhancedPrompt: scrubSecrets(item.enhancedPrompt).cleanText,
+      projectContext: item.projectContext ? scrubSecrets(item.projectContext).cleanText : item.projectContext,
+      framework: item.framework ? scrubSecrets(item.framework).cleanText : item.framework
     };
     setHistory(prev => {
       const next = [safeItem, ...prev.filter(p => p.timestamp !== item.timestamp)].slice(0, 50);

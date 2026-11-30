@@ -1,6 +1,8 @@
 import type { PromptTone, TargetModel, UseCaseId, PromptTransformationResult } from '../types/index.ts';
-import { enhancePromptOffline } from './offlineEnhancer.ts';
+import { enhancePromptOffline, getVerificationCommands } from './offlineEnhancer.ts';
 import { analyzeBadPrompt } from './promptAnalyzer.ts';
+import { generateExecutionForecast } from './forecastGenerator.ts';
+import { classifyTaskIntent } from './taskIntent.ts';
 import { scrubSecrets } from './secretScrubber.ts';
 
 interface AiEnhanceParams {
@@ -32,18 +34,26 @@ export async function enhancePromptWithAi({
   useCase,
   targetModel,
   tone,
-  framework = 'TypeScript',
+  framework: requestedFramework = 'TypeScript',
   projectContext,
   apiKey,
   modelProvider = 'gemini'
 }: AiEnhanceParams): Promise<PromptTransformationResult> {
   // Always scrub secrets first to guarantee zero credential exposure to LLMs
   const scrubResult = scrubSecrets(rawPrompt);
+  const contextScrubResult = projectContext ? scrubSecrets(projectContext) : undefined;
+  const frameworkScrubResult = scrubSecrets(requestedFramework);
   const sanitizedPrompt = scrubResult.cleanText;
+  const sanitizedProjectContext = contextScrubResult?.cleanText;
+  const framework = frameworkScrubResult.cleanText;
+  const scrubbedSecrets = [...scrubResult.detectedSecrets, ...(contextScrubResult?.detectedSecrets || []), ...frameworkScrubResult.detectedSecrets];
+  const totalSecrets = scrubResult.totalCount + (contextScrubResult?.totalCount || 0) + frameworkScrubResult.totalCount;
+  const secretTypes = Array.from(new Set(scrubbedSecrets.map(secret => secret.type))).join(', ');
+  const taskIntent = classifyTaskIntent(sanitizedPrompt, useCase);
 
   // If no API key is provided, fallback cleanly to offline enhancer
   if (!apiKey || !apiKey.trim()) {
-    return enhancePromptOffline({ rawPrompt: sanitizedPrompt, useCase, targetModel, tone, framework, projectContext });
+    return enhancePromptOffline({ rawPrompt, useCase, targetModel, tone, framework: requestedFramework, projectContext });
   }
 
   const analysis = analyzeBadPrompt(sanitizedPrompt, useCase);
@@ -65,7 +75,7 @@ export async function enhancePromptWithAi({
                 role: 'user',
                 parts: [
                   {
-                    text: `${META_SYSTEM_PROMPT}\n\nDeveloper Input:\n${sanitizedPrompt}\nUse Case: ${useCase}\nFramework/Stack: ${framework}\nProject Context: ${projectContext || "Not provided"}\nTarget LLM: ${targetModel}\nTone: ${tone}\n\nGenerate the complete enhanced prompt now:`
+                    text: `${META_SYSTEM_PROMPT}\n\nDeveloper Input:\n${sanitizedPrompt}\nUse Case: ${useCase}\nFramework/Stack: ${framework}\nProject Context: ${sanitizedProjectContext || "Not provided"}\nTarget LLM: ${targetModel}\nTone: ${tone}\n\nGenerate the complete enhanced prompt now:`
                   }
                 ]
               }
@@ -95,9 +105,19 @@ export async function enhancePromptWithAi({
         'Applied task-specific requirements and relevant verification steps'
       ];
 
-      if (scrubResult.hasSecrets) {
-        improvements.unshift(`🛡️ Redacted ${scrubResult.totalCount} sensitive credential(s) before sending to Gemini API`);
+      if (totalSecrets > 0) {
+        improvements.unshift(`🛡️ Redacted ${totalSecrets} sensitive credential(s) (${secretTypes}) before sending to Gemini API`);
       }
+
+      const executionForecast = generateExecutionForecast({
+        rawPrompt: sanitizedPrompt,
+        useCase,
+        taskIntent,
+        framework,
+        improvements,
+        verificationCmds: getVerificationCommands(framework, useCase, taskIntent, sanitizedPrompt),
+        projectContext: sanitizedProjectContext
+      });
 
       return {
         originalPrompt: scrubResult.hasSecrets ? sanitizedPrompt : rawPrompt,
@@ -106,8 +126,9 @@ export async function enhancePromptWithAi({
         targetModel,
         tone,
         framework,
-        projectContext,
-        scrubbedSecrets: scrubResult.hasSecrets ? scrubResult.detectedSecrets : undefined,
+        projectContext: sanitizedProjectContext,
+        executionForecast,
+        scrubbedSecrets: totalSecrets > 0 ? scrubbedSecrets : undefined,
         clarityScoreBefore: analysis.clarityScore,
         clarityScoreAfter: 98,
         improvements,
@@ -130,7 +151,7 @@ export async function enhancePromptWithAi({
             { role: 'system', content: META_SYSTEM_PROMPT },
             {
               role: 'user',
-              content: `Developer Input:\n${sanitizedPrompt}\nUse Case: ${useCase}\nFramework: ${framework}\nProject Context: ${projectContext || "Not provided"}\nTarget LLM: ${targetModel}\nTone: ${tone}\n\nGenerate the complete enhanced prompt:`
+              content: `Developer Input:\n${sanitizedPrompt}\nUse Case: ${useCase}\nFramework: ${framework}\nProject Context: ${sanitizedProjectContext || "Not provided"}\nTarget LLM: ${targetModel}\nTone: ${tone}\n\nGenerate the complete enhanced prompt:`
             }
           ],
           temperature: 0.3
@@ -153,9 +174,19 @@ export async function enhancePromptWithAi({
         'Applied task-specific constraints and relevant verification steps'
       ];
 
-      if (scrubResult.hasSecrets) {
-        improvements.unshift(`🛡️ Redacted ${scrubResult.totalCount} sensitive credential(s) before sending to OpenAI API`);
+      if (totalSecrets > 0) {
+        improvements.unshift(`🛡️ Redacted ${totalSecrets} sensitive credential(s) (${secretTypes}) before sending to OpenAI API`);
       }
+
+      const executionForecast = generateExecutionForecast({
+        rawPrompt: sanitizedPrompt,
+        useCase,
+        taskIntent,
+        framework,
+        improvements,
+        verificationCmds: getVerificationCommands(framework, useCase, taskIntent, sanitizedPrompt),
+        projectContext: sanitizedProjectContext
+      });
 
       return {
         originalPrompt: scrubResult.hasSecrets ? sanitizedPrompt : rawPrompt,
@@ -164,7 +195,9 @@ export async function enhancePromptWithAi({
         targetModel,
         tone,
         framework,
-        scrubbedSecrets: scrubResult.hasSecrets ? scrubResult.detectedSecrets : undefined,
+        projectContext: sanitizedProjectContext,
+        executionForecast,
+        scrubbedSecrets: totalSecrets > 0 ? scrubbedSecrets : undefined,
         clarityScoreBefore: analysis.clarityScore,
         clarityScoreAfter: 98,
         improvements,
@@ -175,14 +208,10 @@ export async function enhancePromptWithAi({
     }
   } catch (err: unknown) {
     console.warn('AI enhancement error, falling back to offline template engine');
-    const offlineResult = enhancePromptOffline({ rawPrompt: sanitizedPrompt, useCase, targetModel, tone, framework, projectContext });
+    const offlineResult = enhancePromptOffline({ rawPrompt, useCase, targetModel, tone, framework: requestedFramework, projectContext });
     const isTimeout = err instanceof Error && (err.name === 'AbortError' || err.name === 'TimeoutError');
     const reason = isTimeout ? 'request timeout' : 'provider unavailable';
     offlineResult.improvements.push(`Note: AI call failed (${reason}). High-precision offline engine used.`);
-    if (scrubResult.hasSecrets) {
-      offlineResult.scrubbedSecrets = scrubResult.detectedSecrets;
-    }
-    offlineResult.originalPrompt = scrubResult.hasSecrets ? sanitizedPrompt : rawPrompt;
     return offlineResult;
   }
 }

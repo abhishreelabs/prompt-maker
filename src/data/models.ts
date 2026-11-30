@@ -60,7 +60,7 @@ ${outputFormat}
     description: 'Clear markdown hierarchy with strong system instructions and reasoning constraints.',
     formatWrapper: ({ role, objective, context, instructions, edgeCases, constraints, outputFormat }) => {
       return `### Role & Persona
-Act as an expert **${role}**. Your objective is to deliver production-grade code adhering to modern standards.
+Act as an expert **${role}**. Your objective is to deliver the requested result adhering to modern standards.
 
 ### Objective
 ${objective}
@@ -89,7 +89,7 @@ ${outputFormat}`;
     description: 'Explicit goal-directed formulation optimized for Gemini reasoning and multi-step synthesis.',
     formatWrapper: ({ role, objective, context, instructions, edgeCases, constraints, outputFormat }) => {
       return `[SYSTEM INSTRUCTION: DOMAIN EXPERT]
-You are a senior ${role} with deep architectural and implementation knowledge.
+You are a senior ${role} with deep domain knowledge.
 
 [CORE TASK]
 ${objective}

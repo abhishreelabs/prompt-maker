@@ -31,11 +31,11 @@ export const AnalysisCard: React.FC<AnalysisCardProps> = ({ result }) => {
           <div className="flex items-center space-x-2.5">
             <Zap className="w-5 h-5 text-amber-500 dark:text-amber-400 shrink-0" />
             <h3 className="font-outfit font-bold text-base sm:text-lg text-slate-900 dark:text-white tracking-wide">
-              Agent Execution Forecast: Codebase Impact
+              Agent Execution Forecast
             </h3>
           </div>
           <p className="text-xs sm:text-sm text-slate-600 dark:text-slate-400 mt-1 font-sans leading-relaxed">
-            Concrete behavioral simulation of how an AI coding agent acts with and without this prompt.
+            Concrete behavioral simulation of how an AI agent acts with and without this prompt.
           </p>
         </div>
 
@@ -118,7 +118,7 @@ export const AnalysisCard: React.FC<AnalysisCardProps> = ({ result }) => {
             </div>
 
             <p className="text-xs sm:text-sm text-slate-700 dark:text-slate-300 font-sans leading-relaxed">
-              {forecast?.withoutHardening.behavior || 'Agent acts as a conversational chatbot, guessing project architecture without reviewing existing interfaces.'}
+              {forecast?.withoutHardening.behavior || 'Agent guesses intent, ignores supplied context, and adds unsupported requirements.'}
             </p>
 
             <div className="space-y-2">
@@ -127,10 +127,10 @@ export const AnalysisCard: React.FC<AnalysisCardProps> = ({ result }) => {
               </span>
               <ul className="space-y-2">
                 {(forecast?.withoutHardening.likelyPitfalls || [
-                  'Emits lazy stubs (e.g. "// TODO: implement logic here")',
-                  'Guesses architecture without validating against actual project conventions',
-                  'Omits boundary tests, leading to silent runtime crashes on edge cases',
-                  'No automated test verification commands run to guarantee regression safety'
+                  'Guesses intent without resolving ambiguity',
+                  'Ignores supplied project context and constraints',
+                  'Adds irrelevant requirements or code-generation directives',
+                  'Presents assumptions as verified facts'
                 ]).map((pitfall, idx) => (
                   <li key={idx} className="flex items-start space-x-2 text-rose-950 dark:text-rose-200 font-mono text-xs leading-relaxed">
                     <AlertTriangle className="w-3.5 h-3.5 text-rose-600 dark:text-rose-400 mt-0.5 shrink-0" />
@@ -141,7 +141,7 @@ export const AnalysisCard: React.FC<AnalysisCardProps> = ({ result }) => {
             </div>
 
             <div className="pt-2 border-t border-rose-200 dark:border-rose-500/20 text-xs font-sans text-rose-900 dark:text-rose-300">
-              <strong>Outcome:</strong> {forecast?.withoutHardening.expectedOutcome || 'Broken code requiring multiple rounds of prompt correction.'}
+              <strong>Outcome:</strong> {forecast?.withoutHardening.expectedOutcome || 'Low-confidence output that misses the requested task or obscures important risks.'}
             </div>
           </div>
 
@@ -153,7 +153,7 @@ export const AnalysisCard: React.FC<AnalysisCardProps> = ({ result }) => {
                 <span>When Sent With Prompt Maker</span>
               </div>
               <span className="text-[11px] font-mono font-bold px-2.5 py-0.5 rounded-full bg-emerald-200/60 dark:bg-emerald-900/50 text-emerald-800 dark:text-emerald-200">
-                Zero-Stub Enforced
+                {forecast?.withHardening.enforcedGuarantees.some(item => item.startsWith('Zero-Stub Directive')) ? 'Zero-Stub Enforced' : 'Task-Aware'}
               </span>
             </div>
 
@@ -163,10 +163,10 @@ export const AnalysisCard: React.FC<AnalysisCardProps> = ({ result }) => {
               </span>
               <ol className="space-y-2">
                 {(forecast?.withHardening.agentActionPlan || [
-                  'Context Alignment: Inspects and aligns with target project architecture',
-                  'Zero-Stub Code Generation: Writes 100% complete, runnable implementation',
-                  'Defensive Boundary Enforcement: Wraps inputs with schema validation',
-                  'Automated Verification: Executes test & build commands'
+                  'Intent Alignment: Preserves the requested task and context',
+                  'Evidence-Based Analysis: Uses verified facts and labels assumptions',
+                  'Task-Appropriate Deliverable: Avoids unrelated implementation requirements',
+                  'Clear Next Steps: Summarizes recommendations, risks, and open questions'
                 ]).map((step, idx) => (
                   <li key={idx} className="flex items-start space-x-2 text-emerald-950 dark:text-emerald-200 font-mono text-xs leading-relaxed">
                     <span className="w-4 h-4 rounded-full bg-emerald-600/20 text-emerald-700 dark:text-emerald-300 flex items-center justify-center text-[10px] font-bold shrink-0 mt-0.5">
@@ -196,7 +196,7 @@ export const AnalysisCard: React.FC<AnalysisCardProps> = ({ result }) => {
             )}
 
             <div className="pt-2 border-t border-emerald-200 dark:border-emerald-500/20 text-xs font-sans text-emerald-900 dark:text-emerald-300">
-              <strong>Outcome:</strong> {forecast?.withHardening.expectedOutcome || 'Production-ready, directly mergeable code.'}
+              <strong>Outcome:</strong> {forecast?.withHardening.expectedOutcome || 'A task-appropriate deliverable that preserves intent and clearly states assumptions and next steps.'}
             </div>
           </div>
         </div>
@@ -209,7 +209,7 @@ export const AnalysisCard: React.FC<AnalysisCardProps> = ({ result }) => {
               <span>Defects Found in Raw Draft</span>
             </div>
             <p className="text-sm text-slate-600 dark:text-slate-400 leading-relaxed font-sans">
-              When developers send unconstrained prompts to LLMs, the model defaults to fragile CSS locators, missing negative tests, and arbitrary sleep timers.
+              When developers send unconstrained prompts to LLMs, the model may guess intent, ignore project context, and add irrelevant requirements or unsupported claims.
             </p>
             <ul className="space-y-2.5">
               {analysis.missingElements.map((item, idx) => (
@@ -231,7 +231,7 @@ export const AnalysisCard: React.FC<AnalysisCardProps> = ({ result }) => {
               <span>Safeguards & Invariants Injected</span>
             </div>
             <p className="text-sm text-slate-600 dark:text-slate-400 leading-relaxed font-sans">
-              The hardened output directs the AI with defensive validation, accessible roles, auto-wait assertions, and complete failure scenarios.
+              The hardened output preserves task intent and adds only relevant evidence, constraints, safeguards, and verification.
             </p>
             <ul className="space-y-2.5">
               {result.improvements.map((item, idx) => (

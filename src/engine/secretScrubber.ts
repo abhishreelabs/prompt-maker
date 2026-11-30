@@ -119,7 +119,7 @@ const SECRET_PATTERNS: PatternRule[] = [
   // 15. Generic credential assignments (password=hunter2, token=..., etc.)
   {
     type: 'Generic Credential Assignment',
-    regex: /\b((?:password|passwd|secret|api_key|apikey|access_token|auth_token)\s*[:=]\s*["']?)([^"'\s;,\n]{4,})(["']?)/gi,
+    regex: /\b((?:password|passwd|secret|api_key|apikey|access_token|auth_token)\s*[:=]\s*["']?)(?!\[REDACTED_[A-Z0-9_]+\](?=$|[\s"';,)]))([^"'\s;,\n]{4,})(["']?)/gi,
     placeholder: (_match: string, p1: string, _p2: string, p3: string) => `${p1}[REDACTED_SECRET]${p3}`
   }
 ];

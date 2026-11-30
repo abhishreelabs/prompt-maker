@@ -264,8 +264,8 @@ export const USE_CASES: UseCaseDefinition[] = [
       },
       {
         title: 'Upstash Redis Inactivity Sleep',
-        prompt: 'configure automated lightweight keep-alive heartbeat worker to prevent free-tier cloud cache from sleeping during low traffic',
-        suggestedStack: 'Cloudflare Worker Cron + Better Stack'
+        prompt: 'verify the current free-tier inactivity policy and recommend compliant options to keep the cache available',
+        suggestedStack: 'Upstash Redis + Cloudflare Worker Cron'
       },
       {
         title: 'Zero-Cost Deployment',
@@ -276,7 +276,7 @@ export const USE_CASES: UseCaseDefinition[] = [
     keyChecklist: [
       'Cloudflare Orange vs Grey Cloud (Proxy vs DNS only) audit',
       'Better Stack HTTP heartbeat vs TCP ping setup',
-      'Zero-cost keep-alive cron job to prevent free-tier sleep',
+      'Provider-policy verification for inactivity and sleep behavior',
       'Custom domain SSL certificate propagation and CNAME flattening'
     ]
   },

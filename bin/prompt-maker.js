@@ -7304,7 +7304,7 @@ ${outputFormat}
     description: "Clear markdown hierarchy with strong system instructions and reasoning constraints.",
     formatWrapper: ({ role, objective, context, instructions, edgeCases, constraints, outputFormat }) => {
       return `### Role & Persona
-Act as an expert **${role}**. Your objective is to deliver production-grade code adhering to modern standards.
+Act as an expert **${role}**. Your objective is to deliver the requested result adhering to modern standards.
 
 ### Objective
 ${objective}
@@ -7332,7 +7332,7 @@ ${outputFormat}`;
     description: "Explicit goal-directed formulation optimized for Gemini reasoning and multi-step synthesis.",
     formatWrapper: ({ role, objective, context, instructions, edgeCases, constraints, outputFormat }) => {
       return `[SYSTEM INSTRUCTION: DOMAIN EXPERT]
-You are a senior ${role} with deep architectural and implementation knowledge.
+You are a senior ${role} with deep domain knowledge.
 
 [CORE TASK]
 ${objective}
@@ -7378,11 +7378,143 @@ ${outputFormat}`;
   }
 };
 
+// src/engine/taskIntent.ts
+var LEADING_PREFIX = "(?:(?:please|can you|could you|would you)\\s+){0,3}";
+var AUTHORING_VERBS = "(?:create|make|develop|write|draft|generate|produce|prepare|give me)";
+var AUTHORING_PHRASE = new RegExp(`^${LEADING_PREFIX}${AUTHORING_VERBS}\\s+([^.!?;\\n]+)`, "i");
+var EXPLANATION_PHRASE = new RegExp(`^${LEADING_PREFIX}(?:help me (?:understand|explain)|walk me through|understand how|understand why)\\b`, "i");
+var MAKE_IMAGE_SMALLER = new RegExp(`^${LEADING_PREFIX}make\\s+(?:this|the)\\s+(?:docker\\s+)?image\\s+smaller\\b`, "i");
+var LEADING_INTENT = new RegExp(`^${LEADING_PREFIX}(audit|review|inspect|assess|analyze|analyse|evaluate|examine|diagnose|check|verify|find|explain|describe|summarize|research|compare|investigate|plan|outline|optimize|optimise|implement|build|create|make|add|configure|deploy|set up|setup|write|develop|migrate|refactor|fix|secure|harden|protect|enable|install|generate|produce|draft|prepare|give me)\\b`, "i");
+var COMPOUND_ACTION = /\b(?:and|then|&|;)\s*(fix|implement|configure|deploy|build|create|add|refactor|secure|harden|protect|write|develop|migrate|patch|update|change|modify|remove|delete|enable|install|generate|produce|draft|prepare)\b/gi;
+var COMPOUND_OPTIMIZATION = /\b(?:and|then|&|;)\s*(?:optimize|optimise)\b/i;
+var IMPLEMENTATION_INTENT = /\b(implement|build|create|make|add|configure|deploy|set up|setup|write|develop|migrate|refactor|fix|secure|harden|protect|enable|install|generate|produce|draft|prepare|give me)\b/i;
+var AUDIT_SIGNAL = /\b(audit|review|inspect|assess|analyze|analyse|analysis|evaluate|evaluation|examine|examination|diagnose|diagnosis|readiness|health check|status check|failure|failed|error|issue|issues|problem|problems|vulnerability|vulnerabilities|risk|risks|not working|lookup failure)\b/i;
+var EMBEDDED_AUDIT_SIGNAL = /\b(?:check|verify)\s+(?:whether|if|that)\b/i;
+var OPTIMIZATION_INTENT = /\b(optimize|optimise|performance|speed up|faster|latency|(?:reduce|minimize|shrink)\s+(?:(?:this|the)\s+)?(?:size\s+of\s+(?:this|the)\s+(?:docker\s+)?image|(?:docker\s+)?image(?:'s|s)?\s+size)|make\s+(?:this|the)\s+(?:docker\s+)?image\s+smaller|shrink\s+(?:this|the)\s+(?:docker\s+)?image)\b/i;
+function getDeliverablePhrase(text) {
+  return text.trim().split(/\b(?:of|for|on|about|to|that|which|who)\b/i)[0];
+}
+function hasImplementationArtifactHead(phrase) {
+  return /\b(?:component|generator|tool|system|service|function|script|endpoint|api|dashboard|app|application|library|package|module|worker|agent|bot|plugin|extension|regex|action|workflow|chart|diagram|visualization|widget|page|screen|layout|template|snippet|utility|cli|command)\s*$/i.test(phrase);
+}
+function getAuthoredDeliverableIntent(prompt) {
+  const match = prompt.match(AUTHORING_PHRASE);
+  if (!match) return void 0;
+  const phrase = getDeliverablePhrase(match[1]);
+  if (hasImplementationArtifactHead(phrase)) return void 0;
+  if (/\b(?:audit|assessment|evaluation)\b/i.test(phrase)) return "audit";
+  if (/\breview\b/i.test(phrase)) return "review";
+  if (/\b(?:plan|strategy|roadmap)\b/i.test(phrase)) return "planning";
+  if (/\bcomparison\b/i.test(phrase)) return "research";
+  if (/\b(?:summary|overview|description|explanation|analysis|diagnosis)\b/i.test(phrase)) return "explanation";
+  if (/\breport\b/i.test(phrase)) {
+    return /\b(audit|security|assessment|findings|vulnerabilities|evaluation)\b/i.test(prompt) ? "audit" : "research";
+  }
+  if (/\b(?:list|table|recommendations|write-up|writeup|findings|matrix|inventory|checklist)\b/i.test(phrase)) return "audit";
+  return void 0;
+}
+function isNonImplementationDeliverable(text) {
+  const phrase = getDeliverablePhrase(text);
+  if (hasImplementationArtifactHead(phrase)) return false;
+  return /\b(?:report|plan|summary|checklist|comparison|overview|documentation|docs|list|table|recommendations|write-up|writeup|assessment|evaluation|analysis|findings|matrix|inventory|strategy|roadmap|diagnosis)\b/i.test(phrase);
+}
+function getLeadingIntent(prompt) {
+  const match = prompt.match(LEADING_INTENT);
+  if (!match) return void 0;
+  switch (match[1].toLowerCase()) {
+    case "audit":
+    case "inspect":
+    case "assess":
+    case "analyze":
+    case "analyse":
+    case "evaluate":
+    case "examine":
+    case "diagnose":
+    case "check":
+    case "verify":
+    case "find":
+      return "audit";
+    case "review":
+      return "review";
+    case "explain":
+    case "describe":
+    case "summarize":
+      return "explanation";
+    case "research":
+    case "compare":
+    case "investigate":
+      return "research";
+    case "plan":
+    case "outline":
+      return "planning";
+    case "optimize":
+    case "optimise":
+      return "optimization";
+    default:
+      return "implementation";
+  }
+}
+function hasCompoundImplementation(prompt) {
+  for (const match of prompt.matchAll(COMPOUND_ACTION)) {
+    const remainder = prompt.slice((match.index || 0) + match[0].length);
+    if (!isNonImplementationDeliverable(remainder)) return true;
+  }
+  return false;
+}
+function getCompoundIntent(useCase) {
+  if (useCase === "bug-fixing") return "debugging";
+  if (useCase === "ui-testing" || useCase === "unit-testing") return "testing";
+  return "implementation";
+}
+function classifyTaskIntent(prompt, useCase) {
+  prompt = prompt.trim();
+  if (COMPOUND_OPTIMIZATION.test(prompt)) return "optimization";
+  if (hasCompoundImplementation(prompt)) return getCompoundIntent(useCase);
+  if (MAKE_IMAGE_SMALLER.test(prompt)) return "optimization";
+  const authoredIntent = getAuthoredDeliverableIntent(prompt);
+  if (authoredIntent) return authoredIntent;
+  if (EXPLANATION_PHRASE.test(prompt)) return "explanation";
+  const leadingIntent = getLeadingIntent(prompt);
+  if (leadingIntent) {
+    if (leadingIntent === "implementation" && useCase === "bug-fixing") return "debugging";
+    if (leadingIntent === "implementation" && (useCase === "ui-testing" || useCase === "unit-testing")) return "testing";
+    if (leadingIntent === "implementation" && useCase === "image-generation") return "creative";
+    return leadingIntent;
+  }
+  if (/\bhow to\b|\bwhat (?:is|are)\b|\bhow (?:does|do|can|would)\b|\bwhy (?:is|are|does|do|did|would)\b|\bwhat (?:caused|is causing)\b/i.test(prompt)) return "explanation";
+  if (useCase === "ui-testing" || useCase === "unit-testing") return "testing";
+  if (EMBEDDED_AUDIT_SIGNAL.test(prompt)) return "audit";
+  if (/\b(audit|readiness|health check|status check)\b/i.test(prompt)) return "audit";
+  if (/\b(versus|vs\.?|pros and cons|trade-?offs?|what (?:are|is) the options)\b/i.test(prompt)) return "research";
+  if (/\b(roadmap|strategy|design brief|architecture plan|plan (?:for|a|to))\b/i.test(prompt)) return "planning";
+  if (OPTIMIZATION_INTENT.test(prompt)) return "optimization";
+  if (useCase === "db-optimization") return "optimization";
+  if (useCase === "patent-compliance") return "audit";
+  if (useCase === "code-review") return "review";
+  if (useCase === "bug-fixing") return "debugging";
+  if (useCase === "image-generation") return "creative";
+  if (useCase === "security-privacy") {
+    return AUDIT_SIGNAL.test(prompt) ? "audit" : "implementation";
+  }
+  if (useCase === "devops-infra" || useCase === "devops-docker") {
+    return AUDIT_SIGNAL.test(prompt) ? "audit" : IMPLEMENTATION_INTENT.test(prompt) ? "implementation" : "general";
+  }
+  if (useCase === "general-developer") {
+    if (IMPLEMENTATION_INTENT.test(prompt)) return "implementation";
+    return "general";
+  }
+  return "implementation";
+}
+function isCodeTaskIntent(intent) {
+  return ["implementation", "debugging", "testing", "optimization"].includes(intent);
+}
+
 // src/engine/promptAnalyzer.ts
 function analyzeBadPrompt(prompt, useCase) {
   const clean = prompt.trim();
   const words = clean ? clean.split(/\s+/) : [];
   const wordCount = words.length;
+  const taskIntent = classifyTaskIntent(clean, useCase);
   const missingElements = [];
   let score = 20;
   if (wordCount < 5) {
@@ -7399,8 +7531,20 @@ function analyzeBadPrompt(prompt, useCase) {
   } else {
     score += 8;
   }
-  if (!/\b(edge case|error|fail|invalid|timeout|exception|null|boundary|empty|reject)\b/i.test(clean)) {
-    missingElements.push("No edge cases, negative tests, or failure handlers specified");
+  if (isCodeTaskIntent(taskIntent)) {
+    if (!/\b(edge case|error|fail|invalid|timeout|exception|null|boundary|empty|reject)\b/i.test(clean)) {
+      missingElements.push("No edge cases, negative tests, or failure handlers specified");
+    } else {
+      score += 8;
+    }
+  } else if (taskIntent === "audit" || taskIntent === "review") {
+    if (!/\b(risk|failure|edge case|boundary|threat|vulnerability|impact|limitation)\b/i.test(clean)) {
+      missingElements.push("No risks, failure modes, or boundary conditions specified");
+    } else {
+      score += 8;
+    }
+  } else if (!/\b(caveat|limitation|assumption|risk|trade-off|alternative|failure mode|edge case|unknown|open question)\b/i.test(clean)) {
+    missingElements.push("No relevant caveats, assumptions, limitations, or alternatives specified");
   } else {
     score += 8;
   }
@@ -7409,57 +7553,64 @@ function analyzeBadPrompt(prompt, useCase) {
   } else {
     score += 8;
   }
-  if (useCase === "ui-testing") {
-    if (!/\b(selector|locator|wait|click|assert|expect|page|screen|role|getByRole|aria)\b/i.test(clean)) {
-      missingElements.push("No locator strategy (accessible getByRole vs fragile CSS)");
+  if (taskIntent === "audit" || taskIntent === "review") {
+    if (useCase === "devops-infra") {
+      if (!/\b(dns|ttl|cname|proxy|better stack|uptime|cloudflare|render|supabase|probe|service|services)\b/i.test(clean)) {
+        missingElements.push("No infrastructure services or checks specified for the audit");
+      }
+      if (!/\b(evidence|status|health|readiness|verify|verification|inspect|inspection|logs|dashboard|api)\b/i.test(clean)) {
+        missingElements.push("No evidence sources or verification method specified for the audit");
+      }
+      if (/\b(keep-alive|heartbeat|cron|free tier|inactivity|sleep)\b/i.test(clean) && !/\b(policy|policies|terms|allowed|compliant|verify|verification)\b/i.test(clean)) {
+        missingElements.push("No provider-policy verification specified for inactivity or keep-alive behavior");
+      }
+    } else if (useCase === "security-privacy" && !/\b(scope|evidence|findings|verify|verification|inspect|review|audit)\b/i.test(clean)) {
+      missingElements.push("No security audit scope, evidence, or verification method specified");
     }
-    if (!/\b(network|mock|api|fixture|route|intercept)\b/i.test(clean)) {
-      missingElements.push("No network mocking / API response isolation mentioned");
-    }
-    if (!/\b(a11y|accessibility|keyboard|contrast|tab)\b/i.test(clean)) {
-      missingElements.push("No accessibility (a11y) or keyboard navigation assertions");
-    }
-  } else if (useCase === "unit-testing") {
-    if (!/\b(mock|stub|spy|parameterized|table|coverage|isolate)\b/i.test(clean)) {
-      missingElements.push("No mock specifications for external dependencies/IO");
-    }
-  } else if (useCase === "bug-fixing") {
-    if (!/\b(reproduce|stack trace|expected|actual|root cause|log)\b/i.test(clean)) {
-      missingElements.push("No reproduction steps, environment info, or error logs provided");
-    }
-  } else if (useCase === "api-design") {
-    if (!/\b(status code|idempotent|schema|zod|validation|header|rfc)\b/i.test(clean)) {
-      missingElements.push("Missing HTTP status codes, schema validation, and error contract");
-    }
-  } else if (useCase === "devops-infra") {
-    if (!/\b(dns|ttl|cname|proxy|better stack|uptime|cloudflare|probe|heartbeat)\b/i.test(clean)) {
-      missingElements.push("No DNS probe diagnostics, TTL caching, or Cloudflare proxy status analyzed");
-    }
-    if (!/\b(keep-alive|cron|free tier|inactivity|sleep)\b/i.test(clean)) {
-      missingElements.push("No keep-alive cron strategy specified for free-tier inactivity sleep");
-    }
-  } else if (useCase === "security-privacy") {
-    if (!/\b(ram|memory|zero-trace|ephemeral|burn|wipe|timing|safe)\b/i.test(clean)) {
-      missingElements.push("No Zero-Trace memory lifecycle or client auto-burn synchronization specified");
-    }
-    if (!/\b(owasp|xss|sanitize|token|auth|doorbell|knock)\b/i.test(clean)) {
-      missingElements.push("Missing WebSocket room authorization & XSS payload injection defenses");
-    }
-  } else if (useCase === "secrets-observability") {
-    if (!/\b(infisical|infiscal|cli|export|run|sentry|dsn|pii|token)\b/i.test(clean)) {
-      missingElements.push("Missing programmatic Infisical secret management and Sentry PII scrubbing");
-    }
-  } else if (useCase === "healthcare-doctor") {
-    if (!/\b(disclaimer|triage|state machine|hipaa|double booking|slot|white-label)\b/i.test(clean)) {
-      missingElements.push("Missing clinical safety disclaimer, appointment race condition lock, and tenant isolation");
-    }
-  } else if (useCase === "concurrency-scaling") {
-    if (!/\b(redis|adapter|sticky|cluster|memory|footprint|heartbeat|prune)\b/i.test(clean)) {
-      missingElements.push("Missing Socket.io Redis adapter horizontal scaling and sticky-session proxy configuration");
-    }
-  } else if (useCase === "image-generation") {
-    if (!/\b(bilingual|hindi|english|ratio|soil|negative|aspect|4:5)\b/i.test(clean)) {
-      missingElements.push("Missing bilingual layout specs, precise technical ratios, and negative quality weights");
+  } else if (isCodeTaskIntent(taskIntent)) {
+    if (useCase === "ui-testing") {
+      if (!/\b(selector|locator|wait|click|assert|expect|page|screen|role|getByRole|aria)\b/i.test(clean)) {
+        missingElements.push("No locator strategy (accessible getByRole vs fragile CSS)");
+      }
+      if (!/\b(network|mock|api|fixture|route|intercept)\b/i.test(clean)) {
+        missingElements.push("No network mocking / API response isolation mentioned");
+      }
+      if (!/\b(a11y|accessibility|keyboard|contrast|tab)\b/i.test(clean)) {
+        missingElements.push("No accessibility (a11y) or keyboard navigation assertions");
+      }
+    } else if (useCase === "unit-testing") {
+      if (!/\b(mock|stub|spy|parameterized|table|coverage|isolate)\b/i.test(clean)) {
+        missingElements.push("No mock specifications for external dependencies/IO");
+      }
+    } else if (useCase === "bug-fixing") {
+      if (!/\b(reproduce|stack trace|expected|actual|root cause|log)\b/i.test(clean)) {
+        missingElements.push("No reproduction steps, environment info, or error logs provided");
+      }
+    } else if (useCase === "api-design") {
+      if (!/\b(status code|idempotent|schema|zod|validation|header|rfc)\b/i.test(clean)) {
+        missingElements.push("Missing HTTP status codes, schema validation, and error contract");
+      }
+    } else if (useCase === "devops-infra" && !/\b(deploy|configure|set up|setup|implement|build|create|add|write|develop|migrate)\b/i.test(clean)) {
+      missingElements.push("No infrastructure implementation or configuration action specified");
+    } else if (useCase === "security-privacy") {
+      if (!/\b(ram|memory|zero-trace|ephemeral|burn|wipe|timing|safe)\b/i.test(clean)) {
+        missingElements.push("No Zero-Trace memory lifecycle or client auto-burn synchronization specified");
+      }
+      if (!/\b(owasp|xss|sanitize|token|auth|doorbell|knock)\b/i.test(clean)) {
+        missingElements.push("Missing WebSocket room authorization & XSS payload injection defenses");
+      }
+    } else if (useCase === "secrets-observability") {
+      if (!/\b(infisical|infiscal|cli|export|run|sentry|dsn|pii|token)\b/i.test(clean)) {
+        missingElements.push("Missing programmatic Infisical secret management and Sentry PII scrubbing");
+      }
+    } else if (useCase === "healthcare-doctor") {
+      if (!/\b(disclaimer|triage|state machine|hipaa|double booking|slot|white-label)\b/i.test(clean)) {
+        missingElements.push("Missing clinical safety disclaimer, appointment race condition lock, and tenant isolation");
+      }
+    } else if (useCase === "concurrency-scaling") {
+      if (!/\b(redis|adapter|sticky|cluster|memory|footprint|heartbeat|prune)\b/i.test(clean)) {
+        missingElements.push("Missing Socket.io Redis adapter horizontal scaling and sticky-session proxy configuration");
+      }
     }
   }
   const techRegex = /\b(playwright|cypress|selenium|jest|vitest|react|next\.?js|vue|angular|node|express|fastapi|python|typescript|javascript|postgres|sql|prisma|docker|kubernetes|graphql|rest|tailwind|css|html|cloudflare|render|better stack|betterstack|infisical|infiscal|sentry|socket\.io|webrtc|upstash|upstack|redis|neon|supabase|django)\b/gi;
@@ -7483,6 +7634,9 @@ function analyzeBadPrompt(prompt, useCase) {
     missingElements,
     detectedVariables
   };
+}
+function isRenderProviderPrompt(text) {
+  return /\bdeploy\b[^.!?;\n]{0,40}\b(?:to|on)\s+Render\b/i.test(text) || /\bRender\s+(?:dashboard|api|web service|service|deployment|hosting|status|logs?)(?!\s+(?:charts?|data|from|with|to|using|into|for)\b)/.test(text) || /\bRender\s+(?:configuration|config|settings?|project|environment|account)\b/.test(text) || /\b(?:Cloudflare|Supabase|DNS)\b/.test(text) && /\bRender\b/.test(text);
 }
 function inferUseCase(text) {
   const t = text.toLowerCase();
@@ -7516,10 +7670,16 @@ function inferUseCase(text) {
   if (t.includes("patent") || t.includes("copyleft") || t.includes("gpl") || t.includes("license audit") || (t.includes("prior art") || t.includes("claims") && t.includes("patent"))) {
     return "patent-compliance";
   }
-  if (t.includes("supabase") || t.includes("dns") || t.includes("uptime") || t.includes("cloudflare") || t.includes("render") || t.includes("better stack") || t.includes("nothing will go down") || t.includes("nothing goes down") || t.includes("check") && (t.includes("setup") || t.includes("configured") || t.includes("configuration") || t.includes("services") || t.includes("service")) || t.includes("health check") || t.includes("status check") || t.includes("keep-alive")) {
+  if (t.includes("github action") || t.includes("github actions") || t.includes("github workflow") || t.includes(".github/workflows") || t.includes("actions workflow") || t.includes("ci workflow") || t.includes("workflow file") || t.includes("workflow yaml")) {
+    return "devops-docker";
+  }
+  if (/\bterraform\b|\.tf\b/.test(t)) {
     return "devops-infra";
   }
-  if (t.includes("docker") || t.includes("dockerfile") || t.includes("container") || t.includes("k8s") || t.includes("kubernetes")) {
+  if (t.includes("supabase") || t.includes("dns") || t.includes("uptime") || t.includes("cloudflare") || isRenderProviderPrompt(text) || t.includes("better stack") || t.includes("nothing will go down") || t.includes("nothing goes down") || t.includes("check") && (t.includes("setup") || t.includes("configured") || t.includes("configuration") || t.includes("services") || t.includes("service")) || t.includes("health check") || t.includes("status check") || t.includes("keep-alive")) {
+    return "devops-infra";
+  }
+  if (t.includes("docker") || t.includes("dockerfile") || t.includes("container") || t.includes("k8s") || t.includes("kubernetes") || /\bhelm\b/.test(t)) {
     return "devops-docker";
   }
   if (t.includes("sql") || t.includes("database") || t.includes("postgres") || t.includes("prisma") || t.includes("query")) {
@@ -7584,46 +7744,149 @@ function getDomainPitfall(useCase) {
       return "Omits boundary conditions and negative test paths, leading to silent runtime crashes";
   }
 }
+function getAuditPitfalls(useCase) {
+  if (useCase === "devops-infra") {
+    return [
+      "Claims service health without evidence or access",
+      "Treats unverified checks as passing",
+      "Recommends production changes without approval",
+      "Assumes keep-alive or heartbeat traffic is allowed by provider policy"
+    ];
+  }
+  if (useCase === "security-privacy") {
+    return [
+      "Treats missing evidence as proof that a control is effective",
+      "Exposes sensitive data or credentials in findings",
+      "Reports implementation advice as a verified security result",
+      "Ignores data lifecycle, authentication, or trust-boundary risks"
+    ];
+  }
+  return [
+    "Guesses audit scope without identifying the requested boundaries",
+    "Presents unsupported claims as verified findings",
+    "Omits evidence, impact, or remediation priorities",
+    "Makes changes instead of reporting approval-gated recommendations"
+  ];
+}
+function getAuditActionPlan(useCase, stackLabel) {
+  if (useCase === "devops-infra") {
+    return [
+      `Scope Alignment: Identifies services and checks relevant to ${stackLabel}`,
+      "Read-Only Evidence: Inspects configuration, logs, dashboards, and safe probes",
+      "Status Assessment: Separates verified, failed, warning, unverified, and not-applicable results",
+      "Risk Prioritization: Reports downtime risks, policy constraints, and approval-gated remediation"
+    ];
+  }
+  if (useCase === "security-privacy") {
+    return [
+      `Scope Alignment: Maps sensitive data flows and trust boundaries in ${stackLabel}`,
+      "Read-Only Evidence: Inspects code, configuration, logs, and control behavior",
+      "Control Assessment: Evaluates authentication, data lifecycle, XSS, memory, and secret handling",
+      "Risk Prioritization: Reports evidence-backed findings and approval-gated remediation"
+    ];
+  }
+  return [
+    `Scope Alignment: Defines the requested audit boundaries in ${stackLabel}`,
+    "Read-Only Evidence: Collects verifiable evidence for each check",
+    "Finding Assessment: Separates verified results from assumptions and unavailable checks",
+    "Risk Prioritization: Provides impact, severity, and approval-gated recommendations"
+  ];
+}
+function getAuditGuarantees(useCase) {
+  if (useCase === "devops-infra") {
+    return [
+      "Evidence Standard: Every status claim must cite evidence or be marked unverified",
+      "Read-Only Default: Production changes require explicit approval",
+      "Policy Verification: Provider limits and inactivity behavior must be checked against current policy",
+      "Secret Safety: Never expose credentials, tokens, database URLs, or private origins"
+    ];
+  }
+  if (useCase === "security-privacy") {
+    return [
+      "Evidence Standard: Every finding must cite evidence or be marked unverified",
+      "Read-Only Default: Security changes require explicit approval",
+      "Sensitive Data Safety: Never expose credentials, personal data, or private message content",
+      "Scope Discipline: Assess only controls and risks relevant to the requested audit"
+    ];
+  }
+  return [
+    "Evidence Standard: Every finding must cite evidence or be marked unverified",
+    "Read-Only Default: Changes require explicit approval",
+    "Scope Discipline: Assess only the requested boundaries and controls",
+    "Anti-Hallucination Guard: Do not invent findings, files, settings, or test results"
+  ];
+}
 function generateExecutionForecast(params) {
-  const { rawPrompt, useCase, framework, improvements, verificationCmds, projectContext } = params;
+  const { rawPrompt, useCase, taskIntent, framework, improvements, verificationCmds, projectContext } = params;
   const stackLabel = projectContext || framework || "Current Tech Stack";
   const promptBrief = rawPrompt ? `"${rawPrompt.slice(0, 40)}${rawPrompt.length > 40 ? "..." : ""}"` : "the user brief";
-  const pitfalls = [
+  const codeTask = ["implementation", "debugging", "testing", "optimization"].includes(taskIntent);
+  const includeVerification = codeTask || taskIntent === "audit" || taskIntent === "review";
+  const pitfalls = codeTask ? [
     'Emits lazy stubs (e.g. "// TODO: implement logic here", "// add remaining routes")',
     `Guesses architecture for ${promptBrief} without validating against actual project conventions`,
     getDomainPitfall(useCase),
     "No automated test verification commands run to guarantee regression safety"
+  ] : taskIntent === "audit" ? getAuditPitfalls(useCase) : taskIntent === "review" ? [
+    "Produces a superficial summary without tracing evidence",
+    "Misses security, correctness, or maintainability risks",
+    "Gives vague recommendations without impact or remediation",
+    "Invents issues unsupported by the reviewed code"
+  ] : [
+    "Guesses intent for the request without resolving ambiguity",
+    "Adds irrelevant implementation or code-generation requirements",
+    `Ignores supplied project context for ${promptBrief}`,
+    "Presents assumptions as verified facts"
   ];
-  const actionPlan = [
+  const actionPlan = codeTask ? [
     `Context Alignment: Inspects and aligns with target architecture (${stackLabel})`,
-    "Zero-Stub Code Generation: Writes 100% complete, runnable implementation with zero placeholders",
-    "Defensive Boundary Enforcement: Wraps inputs and external I/O with schema validation & error handlers",
-    "Automated Verification: Executes test & build commands to ensure zero regressions"
+    "Scoped Implementation: Writes complete code for the requested behavior without placeholders",
+    "Defensive Boundary Enforcement: Handles relevant inputs, failures, and edge cases",
+    "Automated Verification: Runs relevant test, typecheck, and build commands"
+  ] : taskIntent === "audit" ? getAuditActionPlan(useCase, stackLabel) : taskIntent === "review" ? [
+    `Scope Alignment: Reviews the requested code or design in ${stackLabel}`,
+    "Evidence Tracing: Connects each finding to concrete code or behavior",
+    "Impact Prioritization: Ranks findings by severity, likelihood, and maintainability impact",
+    "Actionable Recommendations: Provides concrete fixes and remediation diffs where requested"
+  ] : [
+    `Intent Alignment: Preserves the requested task and context (${stackLabel})`,
+    "Evidence-Based Analysis: Uses verified facts and labels assumptions",
+    "Task-Appropriate Deliverable: Avoids unrelated code or implementation requirements",
+    "Clear Next Steps: Summarizes recommendations, risks, and open questions"
   ];
-  const enforcedGuarantees = [
+  const enforcedGuarantees = codeTask ? [
     "Zero-Stub Directive: Banned from emitting partial code or TODO comments",
     "Anti-Hallucination Guard: Restricted to stable, verified package APIs",
-    "Type Safety Contract: Enforces strict typing and schema validation across all boundaries",
-    "Verification Assertions: Requires terminal verification commands to pass cleanly"
+    "Type Safety Contract: Enforces strict typing and schema validation across relevant boundaries",
+    "Verification Assertions: Requires relevant terminal verification commands"
+  ] : taskIntent === "audit" ? getAuditGuarantees(useCase) : taskIntent === "review" ? [
+    "Evidence Standard: Every finding must identify concrete evidence and impact",
+    "Prioritization: Findings must be ranked by severity and likelihood",
+    "Actionability: Recommendations must be specific and feasible",
+    "Anti-Hallucination Guard: Do not invent issues, files, APIs, or test results"
+  ] : [
+    "Intent Preservation: Do not convert the request into an unrelated implementation",
+    "Anti-Hallucination Guard: Do not invent project details or unsupported claims",
+    "Evidence Standard: Distinguish verified facts, assumptions, and recommendations",
+    "Scope Discipline: Add only task-relevant context and next steps"
   ];
-  if (improvements && improvements.length > 0) {
-    for (const imp of improvements.slice(0, 2)) {
-      if (!imp.startsWith("Note:") && !imp.startsWith("\u{1F6E1}\uFE0F")) {
-        enforcedGuarantees.push(`Domain Hardening: ${imp}`);
-      }
+  for (const improvement of improvements.slice(0, 2)) {
+    if (!improvement.startsWith("Note:") && !improvement.startsWith("\u{1F6E1}\uFE0F")) {
+      enforcedGuarantees.push(`Domain Hardening: ${improvement}`);
     }
   }
+  const expectedOutcome = codeTask ? "Complete, verifiable code changes that satisfy the requested scope and relevant checks." : taskIntent === "audit" ? "An evidence-backed audit report with verified status, risks, and approval-gated remediation." : taskIntent === "review" ? "A prioritized, evidence-backed review with actionable recommendations." : "A task-appropriate deliverable that preserves intent and clearly states assumptions and next steps.";
   return {
     withoutHardening: {
-      behavior: "Agent acts as a conversational chatbot, guessing intent and skipping structural constraints.",
+      behavior: codeTask ? "Agent acts as a conversational chatbot, guessing intent and skipping structural constraints." : "Agent guesses intent, adds irrelevant requirements, and presents unsupported claims.",
       likelyPitfalls: pitfalls,
-      expectedOutcome: "High risk of broken code, missing imports, lazy stubs, and failed manual integration."
+      expectedOutcome: codeTask ? "High risk of broken code, missing imports, lazy stubs, and failed manual integration." : "Low-confidence output that misses the requested task or obscures important risks."
     },
     withHardening: {
       agentActionPlan: actionPlan,
       enforcedGuarantees,
-      verificationCommands: verificationCmds,
-      expectedOutcome: "Production-ready, directly mergeable code that satisfies typechecks and automated tests on the first run."
+      verificationCommands: includeVerification ? verificationCmds : [],
+      expectedOutcome
     }
   };
 }
@@ -7717,7 +7980,7 @@ var SECRET_PATTERNS = [
   // 15. Generic credential assignments (password=hunter2, token=..., etc.)
   {
     type: "Generic Credential Assignment",
-    regex: /\b((?:password|passwd|secret|api_key|apikey|access_token|auth_token)\s*[:=]\s*["']?)([^"'\s;,\n]{4,})(["']?)/gi,
+    regex: /\b((?:password|passwd|secret|api_key|apikey|access_token|auth_token)\s*[:=]\s*["']?)(?!\[REDACTED_[A-Z0-9_]+\](?=$|[\s"';,)]))([^"'\s;,\n]{4,})(["']?)/gi,
     placeholder: (_match, p1, _p2, p3) => `${p1}[REDACTED_SECRET]${p3}`
   }
 ];
@@ -7762,8 +8025,90 @@ function scrubSecrets(input2) {
 }
 
 // src/engine/offlineEnhancer.ts
-function getVerificationCommands(framework, useCase) {
+function getVerificationCommands(framework, useCase, taskIntent, rawPrompt = "") {
   const fw = framework.toLowerCase();
+  const promptTarget = rawPrompt.toLowerCase();
+  if (taskIntent === "audit" || taskIntent === "review") {
+    if (promptTarget.includes("terraform") || promptTarget.includes(".tf")) {
+      return [
+        "# 1. Check Terraform formatting without changing files:",
+        "terraform fmt -check -recursive",
+        "# 2. Validate Terraform configuration:",
+        "terraform validate",
+        "# 3. Run Terraform lint checks:",
+        "tflint --recursive"
+      ];
+    }
+    if (promptTarget.includes("github action") || promptTarget.includes("github actions") || promptTarget.includes("github workflow") || promptTarget.includes(".github/workflows") || promptTarget.includes("actions workflow") || promptTarget.includes("ci workflow") || promptTarget.includes("workflow file") || promptTarget.includes("workflow yaml")) {
+      return [
+        "# 1. Lint GitHub Actions workflows:",
+        "actionlint",
+        "# 2. Check workflow YAML syntax:",
+        "yamllint .github/workflows"
+      ];
+    }
+    if (promptTarget.includes("helm")) {
+      return [
+        "# 1. Lint the Helm chart without applying it:",
+        "helm lint .",
+        "# 2. Render manifests without applying them:",
+        "helm template . > /dev/null",
+        "# 3. Validate rendered manifests:",
+        "helm template . | kubeconform -strict"
+      ];
+    }
+    if (promptTarget.includes("kubernetes") || promptTarget.includes("k8s")) {
+      return [
+        "# 1. Validate Kubernetes manifests without applying them:",
+        "kubeconform -strict manifests/",
+        "# 2. Perform a client-side dry-run without changing the cluster:",
+        "kubectl apply --dry-run=client -f manifests/"
+      ];
+    }
+    if (/\b(?:docker\s+compose|docker-compose|compose\s+(?:file|configuration|config))\b/i.test(promptTarget)) {
+      return [
+        "# 1. Validate Compose configuration without starting services:",
+        "docker compose config --quiet"
+      ];
+    }
+    if (promptTarget.includes("dockerfile") || promptTarget.includes("docker")) {
+      return [
+        "# 1. Lint the Dockerfile without building it:",
+        "hadolint Dockerfile",
+        "# 2. Scan the Dockerfile for configuration issues:",
+        "trivy config Dockerfile"
+      ];
+    }
+    if (promptTarget.includes("cloudflare") || promptTarget.includes("dns") || isRenderProviderPrompt(rawPrompt) || promptTarget.includes("supabase") || promptTarget.includes("better stack")) {
+      return [
+        "# 1. Trace authoritative DNS resolution path:",
+        "dig +trace api.yourdomain.com",
+        "# 2. Check HTTP status, SSL certificate, and response headers:",
+        "curl -Iv https://api.yourdomain.com/health",
+        "# 3. Verify DNS CNAME record propagation globally:",
+        "nslookup -type=cname api.yourdomain.com 1.1.1.1"
+      ];
+    }
+    return [];
+  }
+  if (/github action|github actions|github workflow|\.github\/workflows|actions workflow|ci workflow|workflow file|workflow yaml/i.test(rawPrompt)) {
+    return [
+      "# 1. Lint GitHub Actions workflows:",
+      "actionlint",
+      "# 2. Check workflow YAML syntax:",
+      "yamllint .github/workflows"
+    ];
+  }
+  if (/\bhelm\b/i.test(rawPrompt)) {
+    return [
+      "# 1. Lint the Helm chart:",
+      "helm lint .",
+      "# 2. Render manifests without applying them:",
+      "helm template . > /dev/null",
+      "# 3. Validate rendered manifests:",
+      "helm template . | kubeconform -strict"
+    ];
+  }
   if (fw.includes("cypress")) {
     return [
       "# 1. Run Cypress tests headless in Chrome:",
@@ -7943,12 +8288,17 @@ function getVerificationCommands(framework, useCase) {
 }
 var DYNAMIC_SAFEGUARDS = [
   {
-    matcher: /\b(auth|login|signin|signup|register|jwt|token|password|session|oauth|credentials|cookie)\b/i,
+    matcher: /\b(auth|login|signin|signup|register|jwt|password|session|oauth|credentials|cookie|access token|refresh token|auth token|bearer token|api token|session token)\b/i,
     categoryName: "Authentication & Session Security",
     instructions: [
       "Enforce cryptographic timing-safe comparisons (`crypto.timingSafeEqual`) for passwords/tokens to eliminate timing attack side-channels.",
       "Implement brute-force lockout / rate-limiting (e.g. 5 failed attempts per IP/account triggers HTTP 429 lockout with Retry-After header).",
       'Enforce accessible password inputs: include an accessible password visibility toggle button (`aria-label="Toggle password visibility"`).'
+    ],
+    reviewInstructions: [
+      "Verify password and token comparisons use timing-safe primitives such as `crypto.timingSafeEqual`.",
+      "Verify brute-force protection returns HTTP 429 with Retry-After after the configured threshold.",
+      "Verify password inputs include an accessible visibility toggle with correct labeling."
     ],
     edgeCases: [
       "Security: SQL/NoSQL injection payloads in credential inputs (e.g. `' OR '1'='1'`).",
@@ -7958,12 +8308,17 @@ var DYNAMIC_SAFEGUARDS = [
     improvementText: "Injected timing-safe comparisons, rate-limiting lockout & credential sanitization"
   },
   {
-    matcher: /\b(payment|stripe|billing|checkout|invoice|subscription|refund|credit card|charge)\b/i,
+    matcher: /\b(payment|stripe|billing|checkout|invoice|subscription|refund|credit card|payment charge|charge card)\b/i,
     categoryName: "Payment & Financial Integrity",
     instructions: [
       "Mandate idempotency: inject `Idempotency-Key` headers on all charge and refund mutations to prevent duplicate debiting on network retries.",
       "Always represent currency amounts as integer minor units (e.g. cents in USD or paise in INR) to prevent IEEE 754 floating-point rounding errors.",
       "Validate raw webhook cryptographic signatures (`stripe-signature`) using raw unparsed request body before deserializing."
+    ],
+    reviewInstructions: [
+      "Verify charge and refund mutations use `Idempotency-Key` to prevent duplicate debiting.",
+      "Verify currency amounts use integer minor units rather than floating-point values.",
+      "Verify webhook signatures use the raw request body and `stripe-signature` before deserialization."
     ],
     edgeCases: [
       "Financial: Card decline scenarios (insufficient funds, expired card, zip code mismatch, fraud score rejection).",
@@ -7980,6 +8335,11 @@ var DYNAMIC_SAFEGUARDS = [
       "Guarantee stable sorting: always specify a deterministic secondary sort key (e.g. primary key ID) to prevent jittery row reordering.",
       "Implement virtualized rendering (`react-window` or `@tanstack/react-virtual`) when rendering datasets with > 500 items to maintain 60 FPS."
     ],
+    reviewInstructions: [
+      "Verify search and filter requests are debounced and stale requests are cancelled.",
+      "Verify sorting includes a deterministic secondary key.",
+      "Verify large datasets use virtualization or an equivalent performance strategy."
+    ],
     edgeCases: [
       "UI Edge Case: Zero results / empty state with accessible illustration and clear reset-filters action.",
       "UI Edge Case: Boundary pagination navigation (page 0, negative pages, page > totalPages, rapid next/previous clicks)."
@@ -7987,11 +8347,15 @@ var DYNAMIC_SAFEGUARDS = [
     improvementText: "Injected debounced search cancellation, stable secondary sorting & empty-state recovery"
   },
   {
-    matcher: /\b(modal|dialog|drawer|sheet|popup|popover|toast|alert dialog)\b/i,
+    matcher: /\b(modal|dialog|drawer|sheet|popup|popover|alert dialog)\b/i,
     categoryName: "Accessible Modal & Dialog Interactions",
     instructions: [
       "Enforce accessible dialog standards (WCAG 2.1 AA): trap keyboard focus within modal while open, lock background scroll (`overflow: hidden`), and restore focus to trigger button upon dismissal.",
       "Bind Escape key listener for immediate dismissal and backdrop click handler."
+    ],
+    reviewInstructions: [
+      "Verify keyboard focus is trapped, background scroll is locked, and focus is restored on dismissal.",
+      "Verify Escape and backdrop dismissal behave consistently and accessibly."
     ],
     edgeCases: [
       "A11y Edge Case: Rapid Escape key or backdrop double-clicks during entrance/exit transitions.",
@@ -8000,12 +8364,17 @@ var DYNAMIC_SAFEGUARDS = [
     improvementText: "Injected keyboard focus trapping, background scroll locking & Escape key dismissal"
   },
   {
-    matcher: /\b(docker|dockerfile|container|k8s|kubernetes|helm|pod|image build)\b/i,
+    matcher: /\b(docker|dockerfile|kubernetes|k8s|helm|pod|container image|container runtime|containerize|containerise)\b/i,
     categoryName: "Hardened Containerization",
     instructions: [
       "Use multi-stage Docker builds to separate compilation tools from minimal production runtimes (e.g. `alpine` or `distroless`).",
       "Security hardening: run container under a dedicated unprivileged user (`USER node` or `USER 10001:10001`), never as root.",
       "Implement native container `HEALTHCHECK` and handle `SIGTERM` / `SIGINT` signals for graceful socket draining."
+    ],
+    reviewInstructions: [
+      "Verify the image uses a minimal multi-stage build.",
+      "Verify the container runs as a non-root user.",
+      "Verify health checks and graceful signal handling are implemented."
     ],
     edgeCases: [
       "DevOps Edge Case: Zombie process accumulation or dropped connections due to missing init/PID 1 signal forwarding.",
@@ -8021,6 +8390,11 @@ var DYNAMIC_SAFEGUARDS = [
       "Eliminate N+1 queries using batch loading, DataLoader, or explicit join strategies.",
       "Configure connection pool limits with exponential backoff retry for deadlock and transient connection dropouts."
     ],
+    reviewInstructions: [
+      "Verify query performance claims are backed by execution-plan evidence such as `EXPLAIN (ANALYZE, BUFFERS)`.",
+      "Verify N+1 access patterns are avoided through batching or joins.",
+      "Verify connection pools have bounded retries and deadlock handling."
+    ],
     edgeCases: [
       "Database Edge Case: Concurrent transaction deadlocks under serializable isolation level.",
       "Database Edge Case: Parameterized queries eliminating all SQL injection vectors."
@@ -8035,25 +8409,126 @@ var DYNAMIC_SAFEGUARDS = [
       "Adhere to HTTP status semantics: 201 Created with `Location` header, 204 No Content for DELETE, 400 with structured validation issues, 404 for missing resources.",
       "Format all error responses according to RFC 7807 (Problem Details for HTTP APIs)."
     ],
+    reviewInstructions: [
+      "Verify request and response boundaries use strict schema validation.",
+      "Verify HTTP status codes and headers follow REST semantics.",
+      "Verify error responses use a consistent problem-details contract such as RFC 7807."
+    ],
     edgeCases: [
       "API Edge Case: Malformed JSON or oversized payload (HTTP 413 Payload Too Large).",
       "API Edge Case: Concurrent modification race conditions (implement ETag / `If-Match` optimistic concurrency control)."
     ],
+    reviewEdgeCases: [
+      "API Edge Case: Missing or inconsistent handling for malformed JSON and oversized payloads.",
+      "API Edge Case: Concurrent mutations lack optimistic concurrency protection such as ETag or `If-Match`."
+    ],
     improvementText: "Injected RFC 7807 problem details, strict schema validation & optimistic concurrency control"
   }
 ];
+function getNonCodeTaskContent(taskIntent, framework) {
+  if (taskIntent === "audit") {
+    return {
+      instructions: [
+        `Audit the requested scope using evidence relevant to ${framework}.`,
+        "Separate verified findings from assumptions and unavailable checks.",
+        "Prioritize risks and recommend remediation without making changes unless approved."
+      ],
+      edgeCases: ["Unavailable evidence or access.", "Findings whose impact depends on missing context."],
+      constraints: ["Read-only by default.", "Do not invent project details or claim unverified results."],
+      improvement: "Added evidence-based audit criteria without implementation directives"
+    };
+  }
+  if (taskIntent === "review") {
+    return {
+      instructions: [
+        `Review the requested scope in ${framework} with concrete evidence.`,
+        "Prioritize findings by impact and provide actionable recommendations.",
+        "Include remediation diffs only when requested."
+      ],
+      edgeCases: ["Unsupported assumptions.", "Findings with incomplete reproduction or evidence."],
+      constraints: ["Do not invent issues or test results.", "Do not require code changes unless requested."],
+      improvement: "Added evidence-based review criteria without implementation directives"
+    };
+  }
+  if (taskIntent === "explanation") {
+    return {
+      instructions: [
+        "Explain the requested concepts clearly and accurately.",
+        `Use ${framework} only where it helps the explanation.`,
+        "Distinguish facts, assumptions, and recommendations; avoid unnecessary code."
+      ],
+      edgeCases: ["Common misconceptions and caveats.", "Situations where the explanation does not apply."],
+      constraints: ["Do not turn the request into implementation.", "Do not invent project details or unsupported claims."],
+      improvement: "Preserved explanatory intent without code-generation directives"
+    };
+  }
+  if (taskIntent === "research") {
+    return {
+      instructions: [
+        "Research the requested options using credible, current evidence.",
+        "Compare alternatives against explicit criteria, trade-offs, and constraints.",
+        "Provide a recommendation with assumptions, risks, and open questions."
+      ],
+      edgeCases: ["Evidence gaps or conflicting sources.", "Options that fail under important constraints."],
+      constraints: ["Do not present speculation as verified fact.", "Do not turn research into implementation."],
+      improvement: "Added evidence-based research and comparison structure"
+    };
+  }
+  if (taskIntent === "planning") {
+    return {
+      instructions: [
+        "Produce a practical plan with scope, assumptions, phases, deliverables, and risks.",
+        "Identify dependencies, decision points, and verification criteria.",
+        "Keep implementation details proportional to the planning request."
+      ],
+      edgeCases: ["Unknown dependencies and mitigation options.", "Scope changes and rollback or exit criteria."],
+      constraints: ["Do not execute or write the implementation unless requested.", "Do not invent deadlines, resources, or constraints."],
+      improvement: "Added planning structure without assuming implementation"
+    };
+  }
+  if (taskIntent === "creative") {
+    return {
+      instructions: [
+        "Produce the requested creative deliverable with clear style and composition.",
+        `Use ${framework} only where it supports the creative goal.`,
+        "Include constraints, alternatives, and refinement notes."
+      ],
+      edgeCases: ["Style or composition alternatives.", "Constraints that conflict with the creative direction."],
+      constraints: ["Do not invent brand or project requirements.", "Do not add unrelated technical implementation."],
+      improvement: "Added task-appropriate creative direction"
+    };
+  }
+  return {
+    instructions: [
+      "Address the request directly using a task-appropriate deliverable.",
+      `Use ${framework} and project context only where relevant.`,
+      "State assumptions, constraints, and useful next steps."
+    ],
+    edgeCases: ["Ambiguous scope or missing information.", "Important limitations relevant to the request."],
+    constraints: ["Do not assume code is required.", "Do not invent project details or unsupported claims."],
+    improvement: "Preserved neutral task intent without code-generation assumptions"
+  };
+}
 function enhancePromptOffline({
   rawPrompt,
   useCase,
   targetModel,
   tone,
-  framework = "TypeScript",
+  framework: requestedFramework = "TypeScript",
   projectContext
 }) {
   const scrubResult = scrubSecrets(rawPrompt);
+  const contextScrubResult = projectContext ? scrubSecrets(projectContext) : void 0;
+  const frameworkScrubResult = scrubSecrets(requestedFramework);
   const sanitizedPrompt = scrubResult.cleanText;
+  const sanitizedProjectContext = contextScrubResult?.cleanText;
+  const framework = frameworkScrubResult.cleanText;
+  const scrubbedSecrets = [...scrubResult.detectedSecrets, ...contextScrubResult?.detectedSecrets || [], ...frameworkScrubResult.detectedSecrets];
+  const totalSecrets = scrubResult.totalCount + (contextScrubResult?.totalCount || 0) + frameworkScrubResult.totalCount;
   const analysis = analyzeBadPrompt(sanitizedPrompt, useCase);
   const trimmed = sanitizedPrompt.trim();
+  const taskIntent = classifyTaskIntent(trimmed, useCase);
+  const codeTask = isCodeTaskIntent(taskIntent);
   const roles = {
     "ui-testing": "Principal QA Automation Architect specializing in flaky-free E2E web testing and Web Accessibility (WCAG 2.1 AA)",
     "unit-testing": "Senior Software Engineer specializing in Test-Driven Development (TDD), mocking boundaries, and high code coverage",
@@ -8083,17 +8558,26 @@ function enhancePromptOffline({
     "general-developer": "Senior Software Architect and Systems Design Specialist"
   };
   const role = roles[useCase] || roles["general-developer"];
-  const objective = `Transform the following developer requirement into an exhaustive, production-grade implementation:
-"${trimmed}"
-
-Ensure complete type safety, defensive validation, testability, and adherence to modern standards using ${framework}.`;
-  let context = `Target Framework: ${framework}
-Design Pattern: Modern idiomatic patterns with zero deprecated APIs or anti-patterns.
-Target Audience: Senior Engineering Team.
-Clarity & Completeness: Self-contained, runnable, and defensively programmed.`;
-  if (projectContext) {
+  const auditTask = taskIntent === "audit";
+  const reviewTask = taskIntent === "review";
+  const objective = auditTask ? `Perform an evidence-based audit of the requested scope. Inspect before changing anything, identify what is actually in use, verify applicable checks, report evidence-backed status and risks, and propose safe remediation without production changes unless explicitly approved. Original request: "${trimmed}"` : reviewTask ? `Review the requested scope with evidence-backed findings, impact, and concrete recommendations. Preserve the author's intent and provide remediation diffs only where requested. Original request: "${trimmed}"` : `Transform the requirement into a task-appropriate prompt. Preserve the user's intent; do not assume they want code if they asked for an explanation, research, or plan. "${trimmed}" Use ${framework} only where relevant, and add code requirements only when implementation is requested.`;
+  let context;
+  if (useCase === "devops-infra" && auditTask) {
+    context = `Task Mode: READ-ONLY INFRASTRUCTURE AUDIT. Target Stack: ${framework}. Distinguish verified, failed, warning, unverified, and not-applicable checks. Never claim provider health without evidence. Do not deploy, modify DNS, rotate secrets, delete resources, or change production settings without explicit approval. Verify current provider documentation for plan limits and inactivity policies.`;
+  } else if (useCase === "devops-infra" && taskIntent === "implementation") {
+    context = `Task Mode: INFRASTRUCTURE IMPLEMENTATION. Target Stack: ${framework}. Make only the requested configuration or deployment changes, verify current provider policies, and include safe verification and rollback steps. Do not add keep-alive traffic or heartbeat jobs unless explicitly requested and confirmed compliant with provider policies.`;
+  } else if (useCase === "devops-infra") {
+    context = `Task Mode: INFRASTRUCTURE ${taskIntent.toUpperCase()}. Target Stack: ${framework}. Address the requested explanation, research, planning, or analysis directly. Do not make or instruct configuration, deployment, or production changes unless implementation is explicitly requested.`;
+  } else if (auditTask) {
+    context = `Task Mode: READ-ONLY AUDIT. Target Framework: ${framework}. Require evidence, verified/unverified distinctions, risk prioritization, and approval before production changes.`;
+  } else if (reviewTask) {
+    context = `Task Mode: READ-ONLY REVIEW. Target Framework: ${framework}. Require evidence, impact, prioritized findings, and concrete recommendations.`;
+  } else {
+    context = `Target Framework: ${framework}. Follow the user's requested task type; do not turn explanations, research, or plans into feature implementation. Add only safeguards relevant to the requested task.`;
+  }
+  if (sanitizedProjectContext) {
     context += `
-Target Workspace / Project Context: ${projectContext}
+Target Workspace / Project Context: ${sanitizedProjectContext}
 Adherence: Strictly conform to existing files, directory layout, dependencies, and code style in this project.`;
   }
   let instructions = [];
@@ -8237,14 +8721,14 @@ Adherence: Strictly conform to existing files, directory layout, dependencies, a
         "Identify race conditions, memory leaks, unhandled promise rejections, and algorithmic bottlenecks.",
         "Evaluate type safety, defensive validation, and error-handling resilience.",
         "Provide prioritized recommendations: Critical (immediate exploit), High (logic flaw), Medium (performance/maintainability), Low (style).",
-        "Provide exact refactored code diffs showing the corrected implementation."
+        "Provide exact refactored code diffs when requested or when a concrete fix is part of the review scope."
       ];
       edgeCases = [
         "Malicious input payloads (XSS, SQLi, Prototype Pollution, Path Traversal).",
         "Concurrency deadlocks and stale closure captures in asynchronous loops."
       ];
       constraints = [
-        "Every flagged vulnerability must be accompanied by a concrete exploit scenario and the exact remediation diff."
+        "Every flagged vulnerability must be accompanied by a concrete exploit scenario and a remediation diff when requested."
       ];
       improvements.push("Injected OWASP Top 10 adversarial vulnerability review framework");
       improvements.push("Categorized findings with severity levels and remediation diffs");
@@ -8268,63 +8752,180 @@ Adherence: Strictly conform to existing files, directory layout, dependencies, a
       improvements.push("Eradicated N+1 query patterns and pool starvation risks");
       break;
     case "devops-docker":
-      instructions = [
-        `Author a production-hardened, multi-stage Dockerfile optimized for ${framework}.`,
-        "Separate build tools and development dependencies from minimal production base image.",
-        "Execute as an unprivileged non-root user (e.g. USER node or USER 10001).",
-        "Optimize layer caching by copying dependency manifests before source files.",
-        "Include native HEALTHCHECK and configure signal handling for graceful shutdown."
-      ];
-      edgeCases = [
-        "SIGTERM signal ignored by node process running as PID 1 without an init system (use dumb-init or tini).",
-        "Sensitive secrets leaked into image layers via build arguments."
-      ];
-      constraints = [
-        "Never run containers as root.",
-        "Ensure .dockerignore excludes node_modules, .env files, and git history."
-      ];
-      improvements.push("Enforced multi-stage rootless container hardening");
-      improvements.push("Added graceful PID 1 signal termination and layer caching optimizations");
+      if (/github action|github actions|github workflow|\.github\/workflows|actions workflow|ci workflow|workflow file|workflow yaml/i.test(trimmed)) {
+        instructions = [
+          "Create a GitHub Actions workflow that runs the requested tests and linter on every pull request.",
+          "Use supported actions, pin immutable references where practical, and keep permissions least-privilege.",
+          "Configure dependency caching, concurrency, timeouts, and clear failure reporting.",
+          "Provide the complete workflow YAML and local validation commands."
+        ];
+        edgeCases = [
+          "Pull requests from forks without access to secrets.",
+          "Flaky tests, cancelled runs, and concurrent workflow executions.",
+          "Missing lint or test scripts and incompatible runner versions."
+        ];
+        constraints = [
+          "Do not expose secrets in logs or use pull_request_target with untrusted code.",
+          "Do not add unrelated Docker build steps unless the workflow requires them."
+        ];
+        improvements.push("Added least-privilege GitHub Actions workflow guardrails");
+      } else if (taskIntent === "optimization") {
+        instructions = [
+          "Establish a baseline for image size, build time, and relevant runtime behavior before changing the Dockerfile.",
+          `Analyze ${framework} layers, base images, caching, and build context for measurable optimization opportunities.`,
+          "Recommend targeted changes with trade-offs and preserve required runtime behavior.",
+          "Rebuild and compare measured results against the baseline."
+        ];
+        edgeCases = [
+          "Smaller images that omit required runtime files or security controls.",
+          "Caching changes that improve build time but stale artifacts or credentials.",
+          "Performance gains that regress startup time, compatibility, or reliability."
+        ];
+        constraints = [
+          "Do not claim size or speed improvements without measurements.",
+          "Preserve non-root execution, secret safety, and required health checks.",
+          "Do not introduce unverified base images or build steps."
+        ];
+        improvements.push("Added measured Docker image and build optimization analysis");
+      } else {
+        instructions = [
+          `Author a production-hardened, multi-stage Dockerfile optimized for ${framework}.`,
+          "Separate build tools and development dependencies from minimal production base image.",
+          "Execute as an unprivileged non-root user (e.g. USER node or USER 10001).",
+          "Optimize layer caching by copying dependency manifests before source files.",
+          "Include native HEALTHCHECK and configure signal handling for graceful shutdown."
+        ];
+        edgeCases = [
+          "SIGTERM signal ignored by node process running as PID 1 without an init system (use dumb-init or tini).",
+          "Sensitive secrets leaked into image layers via build arguments."
+        ];
+        constraints = [
+          "Never run containers as root.",
+          "Ensure .dockerignore excludes node_modules, .env files, and git history."
+        ];
+        improvements.push("Enforced multi-stage rootless container hardening");
+        improvements.push("Added graceful PID 1 signal termination and layer caching optimizations");
+      }
       break;
     case "devops-infra":
-      instructions = [
-        `Diagnose and configure Cloudflare DNS, Render deployment, and Better Stack uptime monitoring for ${framework}.`,
-        "Verify Cloudflare Proxied (Orange Cloud) vs DNS-Only (Grey Cloud) configuration for uptime probe compatibility.",
-        "Implement automated heartbeat ping / cron worker to prevent free-tier inactivity sleep (e.g. Upstash Redis, Render).",
-        "Provide exact CLI verification commands (dig +trace, curl -Iv, nslookup) to validate DNS propagation and SSL certificate status."
-      ];
-      edgeCases = [
-        "DNS lookup failure (NXDOMAIN / SERVFAIL) due to CNAME flattening or stale TTL cache.",
-        "Better Stack uptime alerts triggering false alarms due to Cloudflare DDoS bot challenge.",
-        "Render cold-start latency (50-60s) triggering premature gateway timeout (504)."
-      ];
-      constraints = [
-        "Zero-cost tier priority: solution must run within free-tier quotas without requiring paid enterprise infrastructure.",
-        "Never expose origin server IP directly; ensure Cloudflare DDoS protection remains intact."
-      ];
-      improvements.push("Diagnosed Cloudflare proxy vs DNS-only probe conflict");
-      improvements.push("Injected zero-cost automated keep-alive cron architecture");
-      improvements.push("Added exact terminal DNS diagnostic commands");
+      if (auditTask) {
+        instructions = [
+          "Inventory infrastructure actually referenced by the repository and supplied context; do not assume every named provider is in use.",
+          "Audit applicable DNS, domain, proxy, SSL/TLS, hosting/deployments, environment configuration, database/API connectivity, monitoring, backups, scheduled jobs, and external dependencies.",
+          "Use read-only provider dashboards, APIs, repository configuration, logs, and safe network probes where access is available; state when access is unavailable.",
+          "Check current provider documentation and plan limits for quotas, inactivity, sleep, suspension, backup retention, and recovery implications.",
+          "For every check, record evidence, method, result, impact, and recommended next step."
+        ];
+        edgeCases = [
+          "DNS NXDOMAIN/SERVFAIL, stale TTL, incorrect CNAME/A/AAAA records, proxy incompatibility, or certificate/hostname mismatch.",
+          "Deployment failure, unhealthy service, failed health check, missing environment variable, or unexpected cold start.",
+          "Database/API unavailability, connection exhaustion, quota limits, backup gaps, or provider maintenance.",
+          "Monitoring false positives, missing alert destinations, stale checks, and unmonitored critical endpoints.",
+          "Free-tier inactivity or resource limits that may affect availability; verify current provider policy rather than assuming periodic pings are permitted."
+        ];
+        constraints = [
+          "READ-ONLY BY DEFAULT: do not change DNS, deploy, restart production services, rotate secrets, modify databases, or delete resources without explicit approval.",
+          "Never expose secret values, tokens, database URLs, or private origin addresses in output.",
+          "Never claim zero downtime or guaranteed availability. Mark inaccessible checks UNVERIFIED and explain remaining uncertainty.",
+          "Do not create artificial keep-alive traffic or heartbeat jobs unless explicitly requested and confirmed compliant with provider policies."
+        ];
+        improvements.push("Converted infrastructure setup into an evidence-based readiness audit");
+        improvements.push("Added read-only-by-default and provider-policy guardrails");
+        improvements.push("Added explicit verified/unverified status and downtime risk reporting");
+      } else if (taskIntent === "implementation") {
+        instructions = [
+          `Implement only the requested infrastructure configuration or deployment using ${framework}.`,
+          "Identify the target services, desired state, existing project conventions, and required access before making changes.",
+          "Verify current provider documentation, plan limits, and policy constraints before selecting deployment or inactivity behavior.",
+          "Provide exact configuration or deployment steps, including secret handling, verification, and rollback.",
+          "Validate DNS, SSL/TLS, deployment health, and relevant provider status after the requested changes."
+        ];
+        edgeCases = [
+          "DNS propagation delays, stale records, proxy mismatches, or certificate hostname errors.",
+          "Deployment failure, unhealthy instances, missing environment variables, or failed health checks.",
+          "Insufficient provider quotas, plan limits, inactivity policies, or region restrictions.",
+          "Rollback requirements and safe recovery from partial configuration changes."
+        ];
+        constraints = [
+          "Make only the changes explicitly requested; do not deploy, restart, rotate secrets, or modify unrelated resources.",
+          "Never expose secret values, tokens, database URLs, or private origin addresses in output.",
+          "Do not add artificial keep-alive traffic or heartbeat jobs unless explicitly requested and confirmed compliant with provider policies.",
+          "Include verification and rollback steps for every requested change."
+        ];
+        improvements.push("Preserved the requested infrastructure implementation scope");
+        improvements.push("Added provider-policy, verification, and rollback guardrails");
+      } else {
+        instructions = taskIntent === "explanation" ? [
+          "Explain the relevant infrastructure concepts, provider behavior, and trade-offs clearly.",
+          "Use the supplied stack only where it helps the explanation.",
+          "Distinguish documented provider behavior from assumptions or recommendations."
+        ] : taskIntent === "research" ? [
+          "Research the requested infrastructure options using current provider documentation.",
+          "Compare options against cost, reliability, policy, and operational constraints.",
+          "Recommend an option with evidence, trade-offs, and open questions."
+        ] : taskIntent === "planning" ? [
+          "Produce an infrastructure plan with scope, phases, dependencies, risks, and verification criteria.",
+          "Do not execute deployment or configuration changes.",
+          "Identify approval and rollback requirements for future implementation."
+        ] : [
+          "Address the infrastructure question directly without assuming implementation.",
+          "Use evidence and current provider documentation where relevant.",
+          "State assumptions, constraints, and useful next steps."
+        ];
+        edgeCases = [
+          "Important provider-policy limitations or undocumented behavior.",
+          "Ambiguous scope, missing access, or unverified assumptions.",
+          "Trade-offs that change the recommended explanation, option, or plan."
+        ];
+        constraints = [
+          "Do not make or instruct configuration, deployment, or production changes unless implementation is explicitly requested.",
+          "Do not invent provider capabilities, settings, or policy details.",
+          "Do not add keep-alive or heartbeat recommendations without verifying provider policy."
+        ];
+        improvements.push("Preserved the non-implementation infrastructure intent");
+      }
       break;
     case "security-privacy":
-      instructions = [
-        "Perform an exhaustive security and privacy audit based on OWASP Top 10 and real-time WebSocket attack vectors.",
-        "Enforce true Zero-Trace RAM-only storage: verify zero persistence to disk, databases, or unencrypted log aggregators.",
-        "Implement cryptographic timing-safe comparisons (`crypto.timingSafeEqual`) for room passcodes and access tokens.",
-        "Architect auto-burn photo & text countdown synchronization between client canvas and server-authoritative purge signal."
-      ];
-      edgeCases = [
-        "Host doorbell knock bypass: unauthorized socket connection attempting direct room join without host approval.",
-        "XSS payload injection inside markdown/raw message content.",
-        "Memory leaks in room Map holding onto client ArrayBuffers after room destruction."
-      ];
-      constraints = [
-        "No persistence: NEVER write messages, photos, or IP addresses to permanent storage or un-redacted logs.",
-        'Cache-Control headers must strictly specify "no-store, no-cache, must-revalidate, private".'
-      ];
-      improvements.push("Enforced true Zero-Trace in-memory ephemeral lifecycle");
-      improvements.push("Injected timing-safe cryptographic comparisons and XSS sanitation");
-      improvements.push("Specified server-authoritative auto-burn countdown protocol");
+      if (auditTask) {
+        instructions = [
+          "Perform an evidence-based security and privacy audit using OWASP Top 10 and the actual application architecture.",
+          "Inventory sensitive data flows, persistence, logs, authentication, authorization, WebSocket events, and client-side media handling.",
+          "Verify Zero-Trace and auto-burn claims with concrete evidence; mark unsupported claims UNVERIFIED.",
+          "Review timing-safe comparisons, XSS defenses, memory lifecycle, and secret handling as findings rather than implementation instructions.",
+          "Prioritize findings by exploitability, impact, likelihood, and remediation cost."
+        ];
+        edgeCases = [
+          "Unauthorized socket joins, replay, or host-approval bypass.",
+          "Sensitive data persisted to disk, databases, logs, or third-party telemetry.",
+          "XSS, memory retention, timing side channels, or incomplete auto-burn behavior."
+        ];
+        constraints = [
+          "READ-ONLY BY DEFAULT: do not implement fixes or change production behavior without explicit approval.",
+          "Every finding must cite evidence or be marked UNVERIFIED.",
+          "Never expose secret values, tokens, private message content, or personal data."
+        ];
+        improvements.push("Converted security review into an evidence-backed audit");
+        improvements.push("Added verified/unverified privacy and data-lifecycle checks");
+      } else {
+        instructions = [
+          "Perform an exhaustive security and privacy audit based on OWASP Top 10 and real-time WebSocket attack vectors.",
+          "Enforce true Zero-Trace RAM-only storage: verify zero persistence to disk, databases, or unencrypted log aggregators.",
+          "Implement cryptographic timing-safe comparisons (`crypto.timingSafeEqual`) for room passcodes and access tokens.",
+          "Architect auto-burn photo & text countdown synchronization between client canvas and server-authoritative purge signal."
+        ];
+        edgeCases = [
+          "Host doorbell knock bypass: unauthorized socket connection attempting direct room join without host approval.",
+          "XSS payload injection inside markdown/raw message content.",
+          "Memory leaks in room Map holding onto client ArrayBuffers after room destruction."
+        ];
+        constraints = [
+          "No persistence: NEVER write messages, photos, or IP addresses to permanent storage or un-redacted logs.",
+          'Cache-Control headers must strictly specify "no-store, no-cache, must-revalidate, private".'
+        ];
+        improvements.push("Enforced true Zero-Trace in-memory ephemeral lifecycle");
+        improvements.push("Injected timing-safe cryptographic comparisons and XSS sanitation");
+        improvements.push("Specified server-authoritative auto-burn countdown protocol");
+      }
       break;
     case "secrets-observability":
       instructions = [
@@ -8598,31 +9199,133 @@ Adherence: Strictly conform to existing files, directory layout, dependencies, a
       improvements.push("Documented clean-room independent invention boundaries");
       break;
     default:
-      instructions = [
-        `Execute the implementation cleanly using modern ${framework} standards.`,
-        "Organize the code into modular, maintainable, and well-typed structures.",
-        "Include clear documentation, usage examples, and installation/run instructions."
-      ];
-      edgeCases = [
-        "Exceptional and malformed input states.",
-        "Network drops, timeouts, or resource exhaustion."
-      ];
-      constraints = [
-        'Deliver complete, production-ready code with no placeholder comments like "// implement later".',
-        "Adhere to security and performance best practices."
-      ];
-      improvements.push("Converted vague request into structured technical specifications");
-      improvements.push('Enforced production completeness (no "// todo" placeholders)');
-      improvements.push("Added defensive input handling");
+      if (taskIntent === "implementation") {
+        instructions = [
+          `Execute the implementation cleanly using modern ${framework} standards.`,
+          "Organize the code into modular, maintainable, and well-typed structures.",
+          "Include clear documentation, usage examples, and installation/run instructions."
+        ];
+        edgeCases = [
+          "Exceptional and malformed input states.",
+          "Network drops, timeouts, or resource exhaustion."
+        ];
+        constraints = [
+          'Deliver complete, production-ready code with no placeholder comments like "// implement later".',
+          "Adhere to security and performance best practices."
+        ];
+        improvements.push("Converted vague request into structured technical specifications");
+        improvements.push('Enforced production completeness (no "// todo" placeholders)');
+        improvements.push("Added defensive input handling");
+      } else if (taskIntent === "optimization") {
+        instructions = [
+          "Establish a measurable baseline before proposing changes.",
+          `Identify the bottleneck using evidence and ${framework}-appropriate profiling.`,
+          "Recommend targeted changes with trade-offs, risks, and before/after measurements.",
+          "Provide a verification plan that demonstrates the improvement without regressions."
+        ];
+        edgeCases = [
+          "Regression behavior under edge-case inputs or peak load.",
+          "Changes that improve one metric while degrading another."
+        ];
+        constraints = [
+          "Do not claim performance gains without measurements.",
+          "Preserve existing behavior unless a change is explicitly requested."
+        ];
+        improvements.push("Added evidence-based performance analysis and verification");
+      } else if (taskIntent === "explanation") {
+        instructions = [
+          "Explain the concept clearly and accurately at the requested level of detail.",
+          "Use relevant examples tied to the supplied framework or project context.",
+          "Distinguish facts, assumptions, and recommendations; avoid unnecessary code."
+        ];
+        edgeCases = [
+          "Common misconceptions and important caveats.",
+          "Situations where the explanation does not apply."
+        ];
+        constraints = [
+          "Do not turn the request into an implementation task.",
+          "Do not invent project details or unsupported claims."
+        ];
+        improvements.push("Preserved the explanatory intent and avoided code-generation directives");
+      } else if (taskIntent === "research") {
+        instructions = [
+          "Research the requested options using credible, current evidence.",
+          "Compare alternatives against explicit criteria, trade-offs, and constraints.",
+          "Provide a recommendation with assumptions, risks, and open questions."
+        ];
+        edgeCases = [
+          "Evidence gaps or conflicting sources.",
+          "Options that fail under important constraints."
+        ];
+        constraints = [
+          "Do not present speculation as verified fact.",
+          "Do not turn research into implementation unless requested."
+        ];
+        improvements.push("Added evidence-based comparison and recommendation structure");
+      } else if (taskIntent === "planning") {
+        instructions = [
+          "Produce a practical plan with scope, assumptions, phases, deliverables, and risks.",
+          "Identify dependencies, decision points, and verification criteria.",
+          "Keep implementation details proportional to the planning request."
+        ];
+        edgeCases = [
+          "Unknown dependencies and mitigation options.",
+          "Scope changes and rollback or exit criteria."
+        ];
+        constraints = [
+          "Do not execute or write the implementation unless requested.",
+          "Do not invent deadlines, resources, or project constraints."
+        ];
+        improvements.push("Added planning structure without assuming implementation");
+      } else {
+        instructions = [
+          "Address the request directly using a task-appropriate deliverable.",
+          "Use the supplied framework and project context only where relevant.",
+          "State assumptions, constraints, and useful next steps."
+        ];
+        edgeCases = [
+          "Ambiguous scope or missing information.",
+          "Important limitations or failure modes relevant to the request."
+        ];
+        constraints = [
+          "Do not assume code is required.",
+          "Do not invent project details or unsupported claims."
+        ];
+        improvements.push("Preserved neutral task intent without code-generation assumptions");
+      }
   }
+  const preserveDomainNonCode = auditTask && ["devops-infra", "security-privacy", "patent-compliance"].includes(useCase) || reviewTask && useCase === "code-review" || taskIntent === "creative" && useCase === "image-generation";
+  if (!codeTask && !preserveDomainNonCode) {
+    const nonCodeContent = getNonCodeTaskContent(taskIntent, framework);
+    instructions = nonCodeContent.instructions;
+    edgeCases = nonCodeContent.edgeCases;
+    constraints = nonCodeContent.constraints;
+    improvements.length = 0;
+    improvements.push(nonCodeContent.improvement);
+  }
+  const safeguardUseCases = {
+    "Authentication & Session Security": ["feature-implementation", "security-privacy", "api-design", "code-review", "bug-fixing"],
+    "Payment & Financial Integrity": ["feature-implementation", "api-design", "code-review", "bug-fixing"],
+    "Data Grid & Pagination Resilience": ["feature-implementation", "ui-testing", "code-review", "bug-fixing"],
+    "Accessible Modal & Dialog Interactions": ["feature-implementation", "ui-testing", "code-review", "bug-fixing"],
+    "Hardened Containerization": ["devops-docker", "feature-implementation", "code-review", "bug-fixing"],
+    "Database Execution & Optimization": ["db-optimization", "feature-implementation", "code-review", "bug-fixing"],
+    "API Contract & Resilient Semantics": ["api-design", "feature-implementation", "code-review", "bug-fixing"]
+  };
+  const paymentFallbackUseCases = ["general-developer", "code-refactoring"];
   for (const safeguard of DYNAMIC_SAFEGUARDS) {
-    if (safeguard.matcher.test(trimmed)) {
-      for (const inst of safeguard.instructions) {
+    const allowedUseCases = safeguardUseCases[safeguard.categoryName] || [];
+    const paymentFallback = safeguard.categoryName === "Payment & Financial Integrity" && paymentFallbackUseCases.includes(useCase);
+    if ((codeTask || reviewTask) && (allowedUseCases.includes(useCase) || paymentFallback) && safeguard.matcher.test(trimmed)) {
+      const safeguardInstructions = reviewTask ? safeguard.reviewInstructions : safeguard.instructions;
+      const improvementText = reviewTask ? `Added ${safeguard.categoryName} review criteria` : safeguard.improvementText;
+      for (const inst of safeguardInstructions) {
         if (!instructions.includes(inst)) {
           instructions.push(inst);
         }
       }
-      for (const ec of safeguard.edgeCases) {
+      const safeguardEdgeCases = reviewTask ? safeguard.reviewEdgeCases || safeguard.edgeCases : safeguard.edgeCases;
+      for (const ec of safeguardEdgeCases) {
         if (!edgeCases.includes(ec)) {
           edgeCases.push(ec);
         }
@@ -8634,34 +9337,76 @@ Adherence: Strictly conform to existing files, directory layout, dependencies, a
           }
         }
       }
-      if (!improvements.includes(safeguard.improvementText)) {
-        improvements.push(safeguard.improvementText);
+      if (!improvements.includes(improvementText)) {
+        improvements.push(improvementText);
       }
     }
   }
   if (tone === "crisp") {
-    constraints.push("Be concise: avoid conversational introductions or conclusions. Deliver the technical solution directly.");
+    constraints.push("Be concise: avoid conversational introductions or conclusions. Deliver the requested technical result directly.");
     improvements.push("Tuned for crisp, zero-filler execution");
   } else if (tone === "step-by-step") {
-    instructions.unshift("Break down the solution into sequential phases: 1. Setup, 2. Implementation, 3. Verification.");
-    improvements.push("Structured into guided step-by-step tutorial phases");
+    const phases = auditTask || reviewTask ? "1. Scope, 2. Evidence, 3. Findings, 4. Recommendations." : codeTask ? "1. Setup, 2. Implementation, 3. Verification." : "1. Context, 2. Analysis, 3. Deliverable, 4. Next steps.";
+    instructions.unshift(`Break down the solution into sequential phases: ${phases}`);
+    improvements.push("Structured into guided step-by-step phases");
   } else if (tone === "qa-adversarial") {
-    edgeCases.push("Security: Attempt injection, buffer overflow, and parameter tampering inputs.");
-    edgeCases.push("Concurrency: Rapid spam clicks, aborted requests, and out-of-order responses.");
-    improvements.push("Injected adversarial QA edge-cases to stress-test system boundaries");
+    if (codeTask || auditTask || reviewTask) {
+      edgeCases.push("Security: Attempt injection, parameter tampering, and relevant adversarial inputs.");
+      edgeCases.push("Concurrency: Rapid repeated actions, aborted requests, and out-of-order responses where applicable.");
+    } else {
+      edgeCases.push("Consider important caveats, counterexamples, and failure modes relevant to the requested task.");
+      edgeCases.push("Identify unsupported assumptions and cases where the conclusion may not hold.");
+    }
+    improvements.push("Injected task-appropriate adversarial edge cases");
   }
-  constraints.push('ZERO-STUB DIRECTIVE: Emit complete, production-ready, unbroken code. NEVER output comments like "// TODO: implement logic", "// Add remaining routes here", "/* handle other cases */", or "...rest of code". Every function, test, and type definition must be fully written.');
-  constraints.push("ANTI-HALLUCINATION GUARD: Use only verified, stable library packages, methods, and types. Do not invent non-existent helper methods, deprecated flags, or synthetic dependencies.");
-  constraints.push("DEFENSIVE PROGRAMMING: All external boundaries (user inputs, network responses, file system reads, environment variables) must be defensively validated before property access.");
-  improvements.push("Enforced Zero-Stub guarantee and anti-hallucination guardrails");
-  const verificationCmds = getVerificationCommands(framework, useCase);
-  const outputFormat = `Provide the output in the following format:
-1. **Architectural Overview & Key Decisions** (brief summary of patterns and trade-offs)
-2. **Complete, Syntactically Valid Code Blocks** (fully typed, fully runnable, self-contained with all imports, mocks, and fixtures)
-3. **Execution Instructions & Verification Commands**:
-${verificationCmds.map((cmd) => `   ${cmd}`).join("\n")}
-4. **Resilience & Edge Cases Verification Checklist** (itemized confirmation matching the required edge cases)
-5. **Anti-Regression Safeguards** (specific checks preventing future regressions)`;
+  constraints.push("ANTI-HALLUCINATION GUARD: Do not invent project files, provider settings, endpoints, credentials, package APIs, or test results. Label assumptions and unavailable evidence.");
+  if (codeTask) {
+    constraints.push("DEFENSIVE PROGRAMMING: Validate external inputs and boundaries where relevant to the requested implementation.");
+    constraints.push("ZERO-STUB DIRECTIVE: When writing code, provide complete implementations for the requested scope; do not use TODOs or omitted sections as substitutes.");
+    improvements.push("Applied implementation-appropriate completeness guardrails");
+  }
+  if (auditTask || reviewTask) {
+    constraints.push("EVIDENCE STANDARD: Support findings with concrete evidence, distinguish verified from unverified claims, and prioritize by impact.");
+  }
+  const verificationCmds = getVerificationCommands(framework, useCase, taskIntent, trimmed);
+  const verificationBlock = verificationCmds.length ? `
+Relevant verification commands:
+${verificationCmds.map((cmd) => `   ${cmd}`).join("\n")}` : "";
+  let outputFormat;
+  switch (taskIntent) {
+    case "audit":
+      outputFormat = `Provide an audit report: 1. Executive status with HEALTHY/WARNING/FAILED/UNVERIFIED/NOT APPLICABLE per checked item. 2. Scope and evidence for each check. 3. Findings and risks with severity, likelihood, impact, and evidence. 4. Prioritized remediation with safe steps and approval requirements. 5. Unverified items and access needed. 6. Final checklist. Do not output implementation code unless a specific fix is approved.${verificationBlock}`;
+      break;
+    case "review":
+      outputFormat = `Provide a review with prioritized findings, evidence, impact, and concrete recommendations. Include remediation diffs only where requested, and call out unverified assumptions.${verificationBlock}`;
+      break;
+    case "debugging":
+      outputFormat = `Provide reproduction steps, diagnosis, root cause, fix options, the requested corrected code, and regression verification.${verificationBlock}`;
+      break;
+    case "testing":
+      outputFormat = `Provide the requested tests or test plan, fixtures and mocks, relevant edge cases, and exact execution commands.${verificationBlock}`;
+      break;
+    case "implementation":
+      outputFormat = `Provide the requested implementation with architecture and key decisions, complete code for the requested scope, tests, execution instructions, and relevant verification.${verificationBlock}`;
+      break;
+    case "optimization":
+      outputFormat = `Provide the baseline, evidence-based bottleneck analysis, targeted changes, trade-offs, and before/after verification.${verificationBlock}`;
+      break;
+    case "explanation":
+      outputFormat = "Provide a clear explanation with relevant examples, caveats, and a concise summary. Do not add an implementation unless requested.";
+      break;
+    case "research":
+      outputFormat = "Provide researched options, evidence, trade-offs, a recommendation, assumptions, and open questions.";
+      break;
+    case "planning":
+      outputFormat = "Provide a plan with scope, assumptions, phases, deliverables, dependencies, risks, and next steps.";
+      break;
+    case "creative":
+      outputFormat = "Provide the requested creative deliverable with composition, style, constraints, and refinement notes.";
+      break;
+    default:
+      outputFormat = "Provide a task-appropriate deliverable with key decisions, relevant constraints, assumptions, risks, and next steps.";
+  }
   const modelPreset = MODEL_PRESETS[targetModel] || MODEL_PRESETS.gpt4o;
   const enhancedPrompt = modelPreset.formatWrapper({
     role,
@@ -8672,16 +9417,18 @@ ${verificationCmds.map((cmd) => `   ${cmd}`).join("\n")}
     constraints,
     outputFormat
   });
-  if (scrubResult.hasSecrets) {
-    improvements.unshift(`\u{1F6E1}\uFE0F Redacted ${scrubResult.totalCount} sensitive credential(s) (${scrubResult.detectedSecrets.map((s) => s.type).join(", ")}) to prevent token exposure`);
+  if (totalSecrets > 0) {
+    const secretTypes = Array.from(new Set(scrubbedSecrets.map((secret) => secret.type))).join(", ");
+    improvements.unshift(`\u{1F6E1}\uFE0F Redacted ${totalSecrets} sensitive credential(s) (${secretTypes}) to prevent token exposure`);
   }
   const executionForecast = generateExecutionForecast({
     rawPrompt: sanitizedPrompt,
     useCase,
+    taskIntent,
     framework,
     improvements,
     verificationCmds,
-    projectContext
+    projectContext: sanitizedProjectContext
   });
   return {
     originalPrompt: scrubResult.hasSecrets ? sanitizedPrompt : rawPrompt,
@@ -8690,9 +9437,9 @@ ${verificationCmds.map((cmd) => `   ${cmd}`).join("\n")}
     targetModel,
     tone,
     framework,
-    projectContext,
+    projectContext: sanitizedProjectContext,
     executionForecast,
-    scrubbedSecrets: scrubResult.hasSecrets ? scrubResult.detectedSecrets : void 0,
+    scrubbedSecrets: totalSecrets > 0 ? scrubbedSecrets : void 0,
     clarityScoreBefore: analysis.clarityScore,
     clarityScoreAfter: 98,
     improvements,
@@ -9030,8 +9777,8 @@ var USE_CASES = [
       },
       {
         title: "Upstash Redis Inactivity Sleep",
-        prompt: "configure automated lightweight keep-alive heartbeat worker to prevent free-tier cloud cache from sleeping during low traffic",
-        suggestedStack: "Cloudflare Worker Cron + Better Stack"
+        prompt: "verify the current free-tier inactivity policy and recommend compliant options to keep the cache available",
+        suggestedStack: "Upstash Redis + Cloudflare Worker Cron"
       },
       {
         title: "Zero-Cost Deployment",
@@ -9042,7 +9789,7 @@ var USE_CASES = [
     keyChecklist: [
       "Cloudflare Orange vs Grey Cloud (Proxy vs DNS only) audit",
       "Better Stack HTTP heartbeat vs TCP ping setup",
-      "Zero-cost keep-alive cron job to prevent free-tier sleep",
+      "Provider-policy verification for inactivity and sleep behavior",
       "Custom domain SSL certificate propagation and CNAME flattening"
     ]
   },

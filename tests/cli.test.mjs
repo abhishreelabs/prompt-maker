@@ -59,7 +59,7 @@ test('CLI enhances prompt with --json output', async () => {
   assert.ok(parsed.enhancedPrompt.includes('<system>'));
   assert.ok(parsed.enhancedPrompt.includes('getByRole'));
   assert.ok(parsed.enhancedPrompt.includes('ZERO-STUB DIRECTIVE'));
-  assert.ok(parsed.enhancedPrompt.includes('crypto.timingSafeEqual'));
+  assert.doesNotMatch(parsed.enhancedPrompt, /crypto\.timingSafeEqual|429 lockout/);
 });
 
 test('CLI analyze detects defects in brief prompt with --json output', async () => {
