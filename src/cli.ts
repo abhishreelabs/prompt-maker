@@ -10,7 +10,7 @@ import { runStdioServer } from './mcp/server.ts';
 import { buildTelemetryEvent, fetchLearningStats, sendTelemetry } from './engine/telemetry.ts';
 import type { UseCaseId, TargetModel, PromptTone } from './types/index.ts';
 
-const VERSION = '0.1.1';
+const VERSION = '0.1.3';
 
 function printBanner() {
   console.log(`\x1b[38;5;214m
